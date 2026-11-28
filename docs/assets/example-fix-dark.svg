@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 440" width="440" height="440" role="img" aria-label="The one fix the agent asked for first, the timing. Before, the rise and the fall take the same time and the shot ends frozen. After, the fall is shorter, the landing is held and the shot ends on a settle">
+<style>.h{font:600 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#9198a1;letter-spacing:.08em}.t{font:600 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#e6edf3}.s{font:600 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#e6edf3}.b{font:400 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#9198a1}.q{font:400 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#e6edf3}.k{font:600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#4493f8}.p{font:600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}.f{font:400 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#9198a1}@keyframes da{0.00%{transform:translate(0.0px,0px)}14.08%{transform:translate(83.4px,0px)}30.99%{transform:translate(183.5px,-42px)}47.89%{transform:translate(283.6px,-20px)}66.20%{transform:translate(392.0px,-20px)}100%{transform:translate(392px,-20px)}}.da{animation:da 2.958s linear infinite}@keyframes db{0.00%{transform:translate(0.0px,0px)}14.08%{transform:translate(83.4px,0px)}28.17%{transform:translate(166.8px,-42px)}36.62%{transform:translate(216.9px,-20px)}66.20%{transform:translate(392.0px,-20px)}100%{transform:translate(392px,-20px)}}.db{animation:db 2.958s linear infinite}@media (prefers-reduced-motion:reduce){.da,.db{animation:none}}</style>
+<rect x="0.5" y="0.5" width="439" height="439" rx="12" fill="#161b22" stroke="#30363d"/>
+<text class="h" x="24" y="30">THE AGENT'S VERDICT · ONE FIX FIRST</text>
+<text class="t" x="24" y="54">Fix the timing</text>
+<text class="s" x="24" y="84">Before</text>
+<text class="f" x="416" y="112" text-anchor="end">on the crate</text>
+<polyline points="24.0,138 107.4,138 207.5,96 307.6,118 416.0,118" fill="none" stroke="#4493f8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="da" cx="24" cy="138" r="5" fill="#4493f8" stroke="#161b22" stroke-width="2"/>
+<rect x="25.0" y="146" width="81.4" height="26" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text class="f" x="65.7" y="163" text-anchor="middle">idle</text>
+<text class="f" x="25.0" y="186">1</text>
+<rect x="108.4" y="146" width="98.1" height="26" rx="6" fill="#121d2f" stroke="#4493f8"/>
+<text class="k" x="157.4" y="163" text-anchor="middle">rise</text>
+<text class="f" x="108.4" y="186">11</text>
+<rect x="208.5" y="146" width="98.1" height="26" rx="6" fill="#121d2f" stroke="#4493f8"/>
+<text class="k" x="257.5" y="163" text-anchor="middle">fall</text>
+<text class="f" x="208.5" y="186">23</text>
+<rect x="308.6" y="146" width="106.4" height="26" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text class="f" x="361.8" y="163" text-anchor="middle">freeze</text>
+<text class="f" x="308.6" y="186">35</text>
+<text class="f" x="416" y="186" text-anchor="end">48</text>
+<text class="s" x="24" y="214">After, the agent's starting point</text>
+<text class="f" x="416" y="242" text-anchor="end">on the crate</text>
+<polyline points="24.0,268 107.4,268 190.8,226 240.9,248 416.0,248" fill="none" stroke="#4493f8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="db" cx="24" cy="268" r="5" fill="#4493f8" stroke="#161b22" stroke-width="2"/>
+<rect x="25.0" y="276" width="81.4" height="26" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text class="f" x="65.7" y="293" text-anchor="middle">idle</text>
+<text class="f" x="25.0" y="316">1</text>
+<rect x="108.4" y="276" width="81.4" height="26" rx="6" fill="#121d2f" stroke="#4493f8"/>
+<text class="k" x="149.1" y="293" text-anchor="middle">rise</text>
+<text class="f" x="108.4" y="316">11</text>
+<rect x="191.8" y="276" width="48.0" height="26" rx="6" fill="#121d2f" stroke="#4493f8"/>
+<text class="k" x="215.8" y="293" text-anchor="middle">fall</text>
+<text class="f" x="191.8" y="316">21</text>
+<rect x="241.9" y="276" width="173.1" height="26" rx="6" fill="#0d1117" stroke="#30363d"/>
+<text class="f" x="328.4" y="293" text-anchor="middle">hold, then settle</text>
+<text class="f" x="241.9" y="316">27</text>
+<text class="f" x="416" y="316" text-anchor="end">48</text>
+<text class="q" x="24" y="346">Make the fall shorter than the rise.</text>
+<text class="q" x="24" y="366">Hold the landing at least two or three frames.</text>
+<text class="q" x="24" y="386">End on a settle, not a freeze.</text>
+<text class="k" x="24" y="418">[S1 5:06] [S1 5:42] [S2 2:14]</text>
+</svg>
