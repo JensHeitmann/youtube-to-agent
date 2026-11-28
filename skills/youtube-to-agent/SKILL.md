@@ -57,6 +57,8 @@ Read the titles and choose, in this order: fits the job, then newest. Use the ma
 
 Take 8 to 15 videos by default. Past 20, tell the user the count and total hours and get a yes first. Write `SELECTION.md` in the work folder: what is in, what is out, and why. When sources later disagree about something that changes over time (a platform, a tool, a price), the newest one wins.
 
+If the scope the user set leaves out a video the job needs (they said "only the modeling lessons", and the lesson on moving and scaling sits outside that), say so before fetching and offer to add it. If they say no, keep their scope and name the gap in `SOURCES.md`.
+
 ## Step 3: Fetch
 
 ```bash
@@ -65,7 +67,7 @@ yt2agent fetch <id or url> <id or url> ... --out yt2agent-work/<slug>/corpus
 
 - Captions are tried first. A video with no captions is transcribed on this machine with Whisper, which is slower: say so before it starts so the wait is not a surprise.
 - The run can stop and resume. A finished source is skipped on the next run.
-- On a rate limit the tool waits and retries twice, then stops. Do not loop on it. Rerun later, or see `references/troubleshooting.md`.
+- On a rate limit the tool waits and retries twice, then stops with the videos it never reached still listed on the map. Do not loop on it. Rerun the same command later, or see `references/troubleshooting.md`. When only captions are throttled, the tool transcribes that video locally by itself and flags it.
 - Read the "Check" lines it prints. "little speech" often means a music stream or a silent screen recording. "mostly repeats S3" means a compilation of videos you already have: drop it. "machine-translated" means paraphrase only, never quote.
 - Open `corpus/SOURCE-MAP.md` and compare each title with what the transcript actually covers. Titles oversell.
 - The map shows each video's licence. If the user plans to publish or share the build, tell them which sources are not marked for reuse.
@@ -95,6 +97,8 @@ yt2agent frames S2 --corpus ... --at 4:12,9:30,14:05 --height 1080  # exact mome
 Read `frames/INDEX.md`, look at the overview sheet to see the whole video at a glance, then open the stills. Add what you read off the screen to the notes, marked **shown**. When a number is both spoken and visible, the frame wins: captions mishear numbers. Skip this step for talking heads. Details: `references/visual-sources.md`.
 
 - Each run downloads the video again, so put every timestamp you want into one `--at` list (or add `--keep-media` while you work through a source).
+- A paragraph's timestamp marks where it starts, and a paragraph can run 30 seconds. For a still of one exact moment, get the line's own time with `yt2agent find "the words"` and add a second or two.
+- Screen tutorials often show what the speaker never says: a key overlay in a corner ("G", "Ctrl R"), hints in a status bar, a panel of default values. Look for them in the stills and note them as **shown**.
 - The flags add up: name each pass you want. `--at` alone gives only your stills. With no flags you get the overview and the cues.
 - A talk cuts between the speaker and the slides. Pick `--at` times from overview cells that show the slide or the screen, not the speaker's face.
 - Images are large. Look at the overview first and open only the stills that matter.

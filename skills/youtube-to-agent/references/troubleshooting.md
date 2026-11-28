@@ -11,7 +11,10 @@ Start with `yt2agent doctor`. It names what is missing and the command that fixe
 | `age_restricted` or `members_only` | The video needs an account with access | Same cookie setting, with a browser signed in to an account that can watch it |
 | `private`, `unavailable`, `geo_blocked` | The video cannot be reached from here | Leave it out and note it in SELECTION.md |
 | Everything fails after working last month | An old yt-dlp. YouTube changes often | `yt2agent setup --update` |
-| "no captions and Whisper is not set up" | Setup was skipped or run with `--whisper none` | `yt2agent setup` |
+| "captions were rate-limited; transcribed locally" on a source | YouTube throttled the caption request while the video itself stayed reachable | Nothing to do: the tool switched to Whisper for that video by itself. To skip captions for a whole run, add `--whisper always` |
+| "no captions and Whisper is not set up" | Setup was skipped | `yt2agent setup` |
+| "Whisper was switched off at setup" | Setup was run with `--whisper none`, and a plain `setup` keeps that choice | `yt2agent setup --whisper faster`, or `--whisper mlx` on Apple Silicon |
+| A refresh with `--force` failed | The network or YouTube failed during the second fetch | The transcript from the first fetch is kept. Rerun later |
 | A transcript in the wrong language | The video's language is not English | `--lang es` (or the right code). A machine-translated track is flagged: paraphrase, never quote |
 | "little speech" flag | Music, a silent screen recording, or a livestream waiting room | Open the transcript. If there is no lesson in it, drop the source |
 | "mostly repeats S3" flag | A compilation or re-upload of videos already fetched | Drop it, or keep it and drop the parts |
@@ -36,6 +39,9 @@ Start with `yt2agent doctor`. It names what is missing and the command that fixe
 | Interface text is unreadable | 720p is too small for dense interfaces | `--height 1080` |
 | Too few stills from `--cues` | The speaker rarely uses pointing words | Use `--at` with timestamps from your notes, or `--overview --sheets 3` |
 | The download takes a long time | A multi-hour video | `--height 360` for the overview, then `--at` for the few moments that need detail |
+| Every `frames` call downloads the video again | The video file is deleted after each call to save disk | Add `--keep-media` while you make several passes on one source, and leave it off on the last pass |
+| "no frames taken" | `--cues` found no moment where the speaker points at the screen in words | `--at` with times from your notes, or `--overview` |
+| A still shows the moment just before or after the one you wanted | The time came from the head of a transcript paragraph, which can be 30 seconds long | Get the line's own time with `yt2agent find "the words" --corpus ...`, then `--at` that time plus a second or two |
 
 ## Setup
 

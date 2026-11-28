@@ -113,9 +113,10 @@ For behaviour that cannot be searched as a phrase (how they close a video, where
 
 ## 7. Quotes
 
-- A quote is the source's exact words, in quotation marks, followed by its tag: `"volume beats cleverness" [S3 12:40]`.
+- A quote is the source's exact words, in double quotation marks, followed by its tag: `"volume beats cleverness" [S3 12:40]`. The tag goes after the closing mark. A quote in single marks, or with no tag, is not checked, so do not write one.
+- One moment per tag, written `[S3 12:40]` or `[S3 1:02:40]`. Two moments are two tags. A range, a list of times or words inside the brackets fail the check.
 - Forty words at most. Say the rest in your own words.
-- A cut inside a quote is marked with three dots. Both halves must be in the source near the tag.
+- A cut inside a quote is marked with three dots. Both halves must be in the source near the tag, in the order they were said.
 - Fix nothing inside quotation marks. If you tidy the wording, remove the marks: it is now a paraphrase.
 - Whisper and auto-captions mishear names and brands. Correct an obvious mishearing only outside quotes.
 - Never quote a machine-translated transcript. Paraphrase it.
