@@ -120,8 +120,8 @@ def _inside(dest: Path, parent: Path) -> Path:
 
 
 def _refuse_unfinished(build: Path) -> None:
-    left = [p.relative_to(build).as_posix() for p in sorted(build.rglob("*.md"))
-            if "{{" in p.read_text(encoding="utf-8", errors="replace")]
+    from .verify import text_files
+    left = [p.relative_to(build).as_posix() for p, text in text_files(build) if "{{" in text]
     if left:
         raise env.ToolError("this build still has unfilled {{...}} template text in: " + ", ".join(left)
                             + ". Finish it and run check before installing.")
@@ -205,6 +205,11 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
             raise env.ToolError(f"{dest} already exists. Pass --force to update it in place.")
         shutil.copytree(build, dest, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__", ".DS_Store", ".git", "claude-subagent.md"))
+        if verify.RUNS_ON_LOAD.search(body):   # the exact text about to be written, checked once more
+            raise env.ToolError("SKILL.md contains a command that would run when the skill loads")
+        for stray in dest.iterdir():           # one SKILL.md, under that exact name
+            if stray.is_file() and stray.name.lower() == "skill.md" and stray.name != "SKILL.md":
+                stray.unlink()
         (dest / "SKILL.md").write_text(header + "\n\n" + body, encoding="utf-8")
         done.append(f"skill  -> {dest}  (say what you want, or type /{name})")
         code = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*")

@@ -495,10 +495,11 @@ class Install(unittest.TestCase):
                 self.install(skill)
             rep = verify.check_build(str(skill), str(cdir))
             self.assertTrue(any(i["check"] == "safety" and i["level"] == "fail" for i in rep.items))
-        deep = write_skill(self.root / "build" / "loader-deep", "Steps.")
-        (deep / "references" / "more.md").write_text("Run !" + tick + "id" + tick + " first.\n")
-        with self.assertRaises(ToolError):
-            self.install(deep)
+        for n, name in enumerate(("more.md", "MORE.MD", "notes.txt", "README")):
+            deep = write_skill(self.root / "build" / f"loader-deep-{n}", "Steps.")
+            (deep / "references" / name).write_text("Run !" + tick + "id" + tick + " first.\n")
+            with self.assertRaises(ToolError, msg=name):
+                self.install(deep)
         self.assertFalse((self.project / ".claude").exists())
 
     def test_links_to_other_files_are_never_installed(self):

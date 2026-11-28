@@ -39,9 +39,19 @@ SKILL_KEYS = {"name", "description", "license", "compatibility"}   # and an inst
 RUNS_ON_LOAD = re.compile(r"!`|^\s*```!", re.M)
 
 
+def text_files(build: Path):
+    """Every file in a build that reads as text, whatever its name or the case of its suffix."""
+    for path in sorted(build.rglob("*")):
+        if not path.is_file() or path.is_symlink() or ".git" in path.parts or path.stat().st_size > 2_000_000:
+            continue
+        data = path.read_bytes()
+        if b"\0" in data[:4096]:
+            continue
+        yield path, data.decode("utf-8", errors="replace")
+
+
 def runs_on_load(build: Path) -> list[str]:
-    return [p.relative_to(build).as_posix() for p in sorted(build.rglob("*.md"))
-            if p.is_file() and RUNS_ON_LOAD.search(p.read_text(encoding="utf-8", errors="replace"))]
+    return [p.relative_to(build).as_posix() for p, text in text_files(build) if RUNS_ON_LOAD.search(text)]
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
 
 

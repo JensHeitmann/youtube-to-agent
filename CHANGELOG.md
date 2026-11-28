@@ -13,7 +13,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - `frames`: overview sheets, stills at spoken cues and stills at chosen timestamps, for screen tutorials.
   - `find` and `phrases`: where a phrase is said, and what recurs across sources.
   - `scaffold`, `check` and `install`: templates for a skill or an agent, a verifier for quotes, citations, copied passages and leftovers, and installation into Claude Code.
+  - Install treats a build as outside content: headers are rebuilt from a short allowlist, agents get read-only tools by default, and builds with odd names, links, load-time commands or unfilled template text are refused.
   - `listen`: optional audio description through Earshot.
 - Templates for the core, per-video notes, an agent and a skill.
 - Reference guides: extraction, agent anatomy, skill anatomy, visual sources, failure modes, troubleshooting.
-- One-line installer, Claude Code plugin manifest, offline test suite and CI.
+- One-line installer with update and uninstall, Claude Code plugin manifest, offline test suite and CI.
+- Two worked examples built from Creative Commons videos: a Blender modeling skill and an animation review agent.
+- Docs: how it works, recipes, questions.

@@ -4,7 +4,9 @@
 
 ## Form A: rubric (the agent judges work)
 
-**The leverage rule.** Score from the top. A `strong` on a higher line outweighs weakness below it. A `weak` on a higher line caps the verdict until it is fixed, whatever sits below. An `ok` passes the decision down.
+**The leverage rule.** Score from the top. The highest line scored `weak` is the verdict, whatever sits below it and whatever is strong above it. An `ok` passes the decision down.
+
+{{Define the scores in one line each: what makes a line `weak`, `ok` and `strong`, and that a line the input says nothing about is `n/a`, never `weak`. If two lines could both claim the same fault, say which one gets it.}}
 
 | # | Dimension | The question | Source lens | Strong looks like | Weak looks like |
 |---|---|---|---|---|---|

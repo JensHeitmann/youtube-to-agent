@@ -24,7 +24,7 @@
 
 ## Toolkit
 
-{{The named frameworks, formulas, thresholds and settings, each with its one-line test and tag. Mark values read off the screen as (shown).}}
+{{The named frameworks, formulas, thresholds and settings, each with its one-line test and tag. Mark values read off the screen as (shown). Every line that can be the verdict needs its fix here.}}
 
 ## Standard
 

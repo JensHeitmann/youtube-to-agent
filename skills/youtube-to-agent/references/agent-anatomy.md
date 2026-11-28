@@ -117,6 +117,9 @@ A fresh agent with only the build, given a real task, exposes the same kinds of 
 - A number rule that is missing ("never invent a percentage")
 - A rule that only holds for one format, stated as universal
 - A rule that contradicts another rule in the same file
+- Scores with no definition: what makes a line weak, ok or strong, and what to do when the input says nothing about it
+- Two lines of a rubric that both fit the same fault, so the verdict is a coin flip
+- A line that can be the verdict with no fix for it in the toolkit
 - "Self-contained" while pointing at another file for something needed in every session
 - A relative path that breaks outside the build folder
 - No instruction for the case where an input is missing
