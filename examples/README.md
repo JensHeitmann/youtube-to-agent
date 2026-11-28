@@ -4,7 +4,7 @@ Two builds made with this skill. Open them to see what you get before you instal
 
 | Example | Form | Built from | What it does |
 |---|---|---|---|
-| [`blender-modeling-basics`](blender-modeling-basics) | Skill | 8 lessons from the Blender Fundamentals playlist | Give it a simple object to model and get the steps, tools and shortcuts |
+| [`blender-modeling-basics`](blender-modeling-basics) | Skill | 8 lessons from the Blender Fundamentals playlist | Give it a simple box-like object (a table, a shelf, a crate) and get the steps, tools and shortcuts |
 | [`animation-reviewer`](animation-reviewer) | Agent | A Blender Conference talk and a lesson on timing | Give it a description of a shot and get a verdict and the one fix that matters most |
 
 ## How they were made

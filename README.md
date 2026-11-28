@@ -100,7 +100,7 @@ Two builds made with this repo, start to finish, from Creative Commons videos. O
 
 | Build | Kind | Made from |
 |---|---|---|
-| [`blender-modeling-basics`](examples/blender-modeling-basics) | Skill | EXAMPLE_A_SOURCES |
+| [`blender-modeling-basics`](examples/blender-modeling-basics) | Skill | 8 lessons, 22 minutes, from the official Blender Fundamentals playlist: edit mode, selection, extrude, loop cut, bevel, knife. 206 citations, 4 checked quotes |
 | [`animation-reviewer`](examples/animation-reviewer) | Agent | 2 videos, 37 minutes: a Blender Conference talk on the principles of animation and a lesson on timing. 216 citations, 15 checked quotes |
 
 The same request works for other crafts. A few to start from:
