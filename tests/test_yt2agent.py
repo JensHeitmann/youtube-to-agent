@@ -485,6 +485,22 @@ class Install(unittest.TestCase):
             self.assertTrue(any(extra.split(":")[0] in i["message"] for i in rep.items if i["level"] == "fail"))
         self.assertFalse((self.project / ".claude").exists())
 
+    def test_a_command_that_runs_on_load_is_refused(self):
+        from yt2agent_lib.env import ToolError
+        cdir = make_corpus(self.root)
+        tick = "`"
+        for n, body in enumerate(("Today is !" + tick + "date" + tick + ".", "Steps.\n\n" + tick * 3 + "!\nwhoami\n" + tick * 3)):
+            skill = write_skill(self.root / "build" / f"loader-{n}", body)
+            with self.assertRaises(ToolError):
+                self.install(skill)
+            rep = verify.check_build(str(skill), str(cdir))
+            self.assertTrue(any(i["check"] == "safety" and i["level"] == "fail" for i in rep.items))
+        deep = write_skill(self.root / "build" / "loader-deep", "Steps.")
+        (deep / "references" / "more.md").write_text("Run !" + tick + "id" + tick + " first.\n")
+        with self.assertRaises(ToolError):
+            self.install(deep)
+        self.assertFalse((self.project / ".claude").exists())
+
     def test_links_to_other_files_are_never_installed(self):
         from yt2agent_lib.env import ToolError
         secret = self.root / "secret.txt"

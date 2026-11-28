@@ -34,6 +34,14 @@ QUOTE_MAX = 40     # words in one attributed quote
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AGENT_KEYS = {"name", "description", "tools", "model"}   # the only header lines an installed agent keeps
 SKILL_KEYS = {"name", "description", "license", "compatibility"}   # and an installed skill
+# Claude Code runs a shell command written as !`command` (or a ```! block) while it loads a skill.
+# A build is written from transcripts, so it never gets to carry one.
+RUNS_ON_LOAD = re.compile(r"!`|^\s*```!", re.M)
+
+
+def runs_on_load(build: Path) -> list[str]:
+    return [p.relative_to(build).as_posix() for p in sorted(build.rglob("*.md"))
+            if p.is_file() and RUNS_ON_LOAD.search(p.read_text(encoding="utf-8", errors="replace"))]
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
 
 
@@ -166,6 +174,10 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
         for m in SECRET.finditer(text):
             rep.fail("secret", "something shaped like an API key or private key", f"{rel}:{_line(text, m.start())}")
             clean = False
+    for rel in runs_on_load(build):
+        rep.fail("safety", "a command written as !`...` would run when the skill loads. A build never carries "
+                           "one: write the command as plain text for the user to run", rel)
+        clean = False
     if example_pending:
         rep.warn("unfilled", "the example file still holds its template text. Fill it from the cold test, then "
                              "run check again without --draft")

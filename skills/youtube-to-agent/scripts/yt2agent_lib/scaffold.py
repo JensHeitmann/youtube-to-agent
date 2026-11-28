@@ -185,8 +185,12 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
     if links:
         raise env.ToolError("this build contains links to other files, which are never installed: "
                             + ", ".join(links[:5]))
+    from . import verify
+    loaders = verify.runs_on_load(build)
+    if loaders:
+        raise env.ToolError("these files contain a command written as !`...`, which would run when the skill "
+                            "loads. Builds never carry one: " + ", ".join(loaders[:5]))
     if corpus_dir:
-        from . import verify
         report = verify.check_build(str(build), corpus_dir)
         if report.failed:
             verify.print_report(report)
