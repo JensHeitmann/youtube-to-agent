@@ -19,4 +19,4 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Reference guides: extraction, agent anatomy, skill anatomy, visual sources, failure modes, troubleshooting.
 - One-line installer with update and uninstall, Claude Code plugin manifest, offline test suite and CI.
 - Two worked examples built from Creative Commons videos: a Blender modeling skill and an animation review agent.
-- Docs: how it works, recipes, questions.
+- Docs: install and commands, how it works, recipes, questions.
