@@ -1,0 +1,58 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "examples/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "examples/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # The tool is standard library only, so there is nothing to install.
+      - name: Offline tests
+        run: python -m unittest discover -s tests
+      - name: The command runs
+        run: |
+          python skills/youtube-to-agent/scripts/yt2agent --version
+          python skills/youtube-to-agent/scripts/yt2agent --help > /dev/null
+
+  lint:
+    name: Installer and manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck install.sh
+      - name: Manifests are valid JSON
+        run: |
+          python3 -m json.tool .claude-plugin/plugin.json > /dev/null
+          python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+      - name: Installer works in an empty home
+        run: |
+          export HOME="$(mktemp -d)"
+          ./install.sh --no-setup
+          test -x "$HOME/.claude/skills/youtube-to-agent/scripts/yt2agent"
+          "$HOME/.local/bin/yt2agent" --version
+          ./install.sh --uninstall --yes
+          test ! -e "$HOME/.claude/skills/youtube-to-agent"
