@@ -8,7 +8,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roles-dark.svg">
-    <img alt="Turn YouTube into an SEO expert, a social media manager, an SDR, a media buyer, a recruiter, a copywriter, a video editor or a 3D artist" src="docs/assets/roles-light.svg" width="100%">
+    <img alt="Turn YouTube into an SEO expert, a social media manager, an SDR, a media buyer, a recruiter, a copywriter, a video editor, a support rep, a 3D artist or an animation director" src="docs/assets/roles-light.svg" width="100%">
   </picture>
 </p>
 
@@ -67,16 +67,16 @@ A playlist or a whole channel works the same way.
 Each learned from under 40 minutes of YouTube and cites the minute of each move.
 
 <p align="center">
-  <a href="examples/blender-modeling-basics"><img alt="A desk scene built in Blender from one cube. The cube is scaled, cut, extruded and bevelled into a desk, then a chair, monitor, lamp, bookshelf and studio light are added, each move tagged with its lesson and minute" src="docs/assets/example-studio.gif" width="100%"></a>
+  <a href="examples/blender-modeling-basics"><img alt="A desk scene built in Blender, starting from one cube. The cube is scaled, cut, extruded and bevelled into a desk, then a chair, monitor, lamp, bookshelf and studio light are added, each move tagged with its lesson and minute" src="docs/assets/example-studio.gif" width="100%"></a>
 </p>
 
-**3D Artist.** Trained on 8 Blender lessons, 22 minutes of video. It modeled this full desk scene from one cube and tagged every move to its lesson and minute. [See the build](examples/blender-modeling-basics).
+**3D Artist.** Trained on 8 Blender lessons, 22 minutes of video. Its moves turn one cube into a desk, then build out the scene, each tagged to its lesson and minute.
 
 <p align="center">
   <a href="examples/animation-reviewer"><img alt="The same character jump twice, side by side. Before: no anticipation, even timing, a frozen landing. After: anticipation, a faster fall, then squash, hold and settle" src="docs/assets/example-jump.gif" width="100%"></a>
 </p>
 
-**Animation Director.** Trained on 2 animation videos, 37 minutes. It reviewed a stiff character jump and named timing as the first fix. Here is the jump before and after. [See the build](examples/animation-reviewer).
+**Animation Director.** Trained on 2 animation videos, 37 minutes. It reviewed a stiff character jump and named timing as the first fix. Here is the jump before and after its notes.
 
 ## Your next eight hires
 
@@ -84,16 +84,16 @@ Pick the best teacher for the job. Your agent learns their method and works thei
 
 <p align="center">
   <a href="docs/recipes.md"><img alt="SEO Expert, an AI agent trained on site audit walkthroughs and keyword research. It picks the keywords worth a new page, writes a content brief for each writer and flags pages that slipped in rankings. You get a ranked fix list for the week" src="docs/assets/role-seo-expert.svg" width="400"></a>
-  <a href="docs/recipes.md"><img alt="Social Media Manager, an AI agent trained on hook breakdowns and content calendar builds. It plans next week's posting calendar, rewrites one hook for every platform and reads last week's posts for the winners. You get a full week of posts, ready to go" src="docs/assets/role-social-media-manager.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Social Media Manager, an AI agent trained on hook breakdowns and content calendar builds. It plans next week's posting calendar, rewrites each hook for every platform and reads last week's posts for the winners. You get a full week of posts, ready to go" src="docs/assets/role-social-media-manager.svg" width="400"></a>
   <a href="docs/recipes.md"><img alt="Sales Development Rep, an AI agent trained on cold call role-plays and outbound teardowns. It researches each account before outreach, drafts the three-touch email sequence and preps call openers and objection replies. You get a call list with talk tracks" src="docs/assets/role-sales-development-rep.svg" width="400"></a>
   <a href="docs/recipes.md"><img alt="Media Buyer, an AI agent trained on ad account audits and campaign build-alongs. It audits the ad account for wasted spend, plans the next round of creative tests and picks which ads to cut and to scale. You get a test plan with budget calls" src="docs/assets/role-media-buyer.svg" width="400"></a>
   <a href="docs/recipes.md"><img alt="Recruiter, an AI agent trained on sourcing tutorials and interview frameworks. It writes job posts that name the real work, screens resumes against the scorecard and builds the question set for each round. You get a shortlist with screening notes" src="docs/assets/role-recruiter.svg" width="400"></a>
-  <a href="docs/recipes.md"><img alt="Copywriter, an AI agent trained on sales page breakdowns and email critiques. It writes headline options for the page, drafts the weekly email to your list and rewrites ad copy for the next test. You get copy drafts ready for your edit" src="docs/assets/role-copywriter.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Copywriter, an AI agent trained on sales page breakdowns and email critiques. It writes five headlines per page, drafts the weekly email to your list and rewrites the ad that is losing. You get three angles ready to test" src="docs/assets/role-copywriter.svg" width="400"></a>
   <a href="docs/recipes.md"><img alt="Video Editor, an AI agent trained on editing tutorials and pacing breakdowns. It picks the best take of every line, marks where b-roll and captions go and finds the short clips in a long video. You get a timestamped cut list per video" src="docs/assets/role-video-editor.svg" width="400"></a>
   <a href="docs/recipes.md"><img alt="Customer Support Rep, an AI agent trained on help desk walkthroughs and ticket teardowns. It answers tickets in your house tone, turns repeat questions into help docs and escalates the tickets a human must see. You get reply drafts for the whole queue" src="docs/assets/role-customer-support-rep.svg" width="400"></a>
 </p>
 
-The words to say for each: [recipes](docs/recipes.md).
+Start with one: [install](#install), then give it one video from the best teacher for that role. The words to say: [recipes](docs/recipes.md).
 
 ## More
 

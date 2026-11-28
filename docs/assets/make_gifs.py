@@ -68,17 +68,17 @@ def mark(draw, x: float, y: float, good: bool):
 
 def jump(frames: Path, work: Path) -> int:
     notes = json.loads((frames / "labels.json").read_text())
-    head, item, small = font("HelveticaNeue", 32), font("HelveticaNeue", 23), font("HelveticaNeue", 15)
+    head, item, small = font("HelveticaNeue", 32), font("HelveticaNeue", 23), font("HelveticaNeue", 18)
     role = "ANIMATION DIRECTOR  ·  TRAINED ON 2 ANIMATION VIDEOS"
     for frame in range(1, notes["frames"] + 1):
         image = Image.open(frames / f"{frame:04d}.png").convert("RGBA")
         layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
         draw = ImageDraw.Draw(layer)
         half = image.width // 2
-        draw.line((half, 18, half, image.height - 44), fill=(255, 255, 255, 46), width=2)
+        draw.line((half, 18, half, image.height - 48), fill=(255, 255, 255, 46), width=2)
         wide = draw.textlength(role, font=small)
-        draw.rounded_rectangle((half - wide / 2 - 14, image.height - 36, half + wide / 2 + 14, image.height - 10), 13, fill=PLATE)
-        draw.text((half, image.height - 23), role, font=small, fill=DIM, anchor="mm")
+        draw.rounded_rectangle((half - wide / 2 - 16, image.height - 40, half + wide / 2 + 16, image.height - 8), 16, fill=PLATE)
+        draw.text((half, image.height - 24), role, font=small, fill=DIM, anchor="mm")
         for left, title, key, good in ((26, "BEFORE", "before", False), (half + 26, "AFTER", "after", True)):
             draw.text((left, 22), title, font=head, fill=INK if good else DIM)
             row = 0

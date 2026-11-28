@@ -11,7 +11,7 @@ RED = "#ff2a1c"
 # ---------------------------------------------------------------- the rotating line
 LEAD = "Turn YouTube into"
 WHEEL = ["an SEO expert", "a social media manager", "an SDR", "a media buyer",
-         "a recruiter", "a copywriter", "a video editor", "a 3D artist"]
+         "a recruiter", "a copywriter", "a video editor", "a support rep", "a 3D artist", "an animation director"]
 WHEEL_W, WHEEL_H, HOLD = 840, 168, 2.2                      # each role stays this many seconds
 INKS = {"light": "#1f2328", "dark": "#f0f6fc"}
 
@@ -58,7 +58,7 @@ ROLES = [
      ["Picks the keywords worth a new page", "Writes a content brief for each writer", "Flags pages that slipped in rankings"],
      "A ranked fix list for the week"),
     ("social-media-manager", "social", "Social Media Manager", "hook breakdowns and content calendar builds",
-     ["Plans next week's posting calendar", "Rewrites one hook for every platform", "Reads last week's posts for the winners"],
+     ["Plans next week's posting calendar", "Rewrites each hook for every platform", "Reads last week's posts for the winners"],
      "A full week of posts, ready to go"),
     ("sales-development-rep", "sdr", "Sales Development Rep", "cold call role-plays and outbound teardowns",
      ["Researches each account before outreach", "Drafts the three-touch email sequence", "Preps call openers and objection replies"],
@@ -70,8 +70,8 @@ ROLES = [
      ["Writes job posts that name the real work", "Screens resumes against the scorecard", "Builds the question set for each round"],
      "A shortlist with screening notes"),
     ("copywriter", "copy", "Copywriter", "sales page breakdowns and email critiques",
-     ["Writes headline options for the page", "Drafts the weekly email to your list", "Rewrites ad copy for the next test"],
-     "Copy drafts ready for your edit"),
+     ["Writes five headlines per page", "Drafts the weekly email to your list", "Rewrites the ad that is losing"],
+     "Three angles ready to test"),
     ("video-editor", "edit", "Video Editor", "editing tutorials and pacing breakdowns",
      ["Picks the best take of every line", "Marks where b-roll and captions go", "Finds the short clips in a long video"],
      "A timestamped cut list per video"),

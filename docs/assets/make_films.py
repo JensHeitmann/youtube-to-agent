@@ -408,8 +408,7 @@ def desk_film():
         glow_in.keyframe_insert("default_value", frame=at)
     pop(soft, 100)
     labels.append((100, "Add mesh", "S2 1:38"))
-    labels.append((108, "Lights on", ""))
-    labels.append((116, "One cube. 8 lessons. Every move cited.", ""))
+    labels.append((116, "From one cube. 8 lessons. Every move cited.", ""))
 
     cam, aim = camera(46)
     for at, (radius, around, up, look) in ((1, (3.0, -40, 24, 0.36)), (45, (3.9, -34, 20, 0.5)),
