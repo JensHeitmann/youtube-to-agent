@@ -64,6 +64,12 @@ is_our_skill() {  # a folder is only ever replaced or removed when it is this sk
   [ -f "$1/SKILL.md" ] && grep -q "^name: $SKILL\$" "$1/SKILL.md"
 }
 
+is_our_command() {  # the command link is only replaced or removed when it points at this tool
+  [ -L "$1" ] || return 1
+  case "$(readlink "$1")" in */"$SKILL"/scripts/yt2agent) return 0 ;; esac
+  return 1
+}
+
 is_tool_home() {  # marked as ours, or made by a version from before the marker file
   [ -f "$1/.yt2agent-home" ] && return 0
   is_our_skill "$1/src/skills/$SKILL" && return 0
@@ -77,7 +83,7 @@ if [ "$uninstall" -eq 1 ]; then
   while IFS= read -r parent; do
     dest="$parent/$SKILL"
     if [ -L "$dest" ]; then
-      rm "$dest"; say "  removed link $dest"
+      say "  left $dest alone: it is a link this installer did not make (a development setup)"
     elif [ -d "$dest" ]; then
       if is_our_skill "$dest"; then rm -r "$dest"; say "  removed $dest"
       else say "  left $dest alone: it does not look like this skill"; fi
@@ -85,7 +91,8 @@ if [ "$uninstall" -eq 1 ]; then
   done < <(skill_parents)
 
   link="$BIN_DIR/yt2agent"
-  if [ -L "$link" ]; then rm "$link"; say "  removed $link"; fi
+  if is_our_command "$link"; then rm "$link"; say "  removed $link"
+  elif [ -e "$link" ] || [ -L "$link" ]; then say "  left $link alone: it does not point at this tool"; fi
 
   if [ -d "$TOOL_HOME" ]; then
     # Only a folder this tool marked as its own is ever removed, and never a home or root folder.
@@ -180,8 +187,8 @@ step "Linking the yt2agent command"
 tool="$first_dest/scripts/yt2agent"
 link="$BIN_DIR/yt2agent"
 mkdir -p "$BIN_DIR"
-if [ -e "$link" ] && [ ! -L "$link" ]; then
-  say "  $link exists and is not a link; left as it is. The tool is at: $tool"
+if { [ -e "$link" ] || [ -L "$link" ]; } && ! is_our_command "$link"; then
+  say "  $link exists and does not point at this tool; left as it is. The tool is at: $tool"
 else
   ln -sfn "$tool" "$link"
   say "  $link -> $tool"

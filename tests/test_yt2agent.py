@@ -131,6 +131,11 @@ class Sources(unittest.TestCase):
         self.assertEqual(c("youtube.com/@someone/videos")["kind"], "channel")
         self.assertEqual(c("ytsearch5:cold email")["kind"], "search")
         self.assertEqual(c("https://example.com/video")["kind"], "other")
+        self.assertEqual(c("https://m.youtube.com/watch?v=dQw4w9WgXcQ")["id"], "dQw4w9WgXcQ")
+        self.assertEqual(c("https://music.youtube.com/watch?v=dQw4w9WgXcQ")["id"], "dQw4w9WgXcQ")
+        for other in ("https://notyoutube.com/watch?v=dQw4w9WgXcQ", "notyoutube.com/watch?v=dQw4w9WgXcQ",
+                      "https://youtube.com.example.org/watch?v=dQw4w9WgXcQ", "https://myyoutu.be/dQw4w9WgXcQ"):
+            self.assertEqual(c(other)["kind"], "other", other)
 
     def test_an_id_that_is_not_an_id_never_becomes_a_folder(self):
         for bad in ("https://www.youtube.com/watch?v=../../../etc", "https://youtu.be/..%2F..%2Fx",
@@ -839,6 +844,36 @@ class Review(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue((project / "src").is_dir(), r.stdout)
         self.assertIn("not marked", r.stdout)
+
+    def test_the_installer_leaves_links_it_did_not_make(self):
+        home = self.root / "home2"
+        (home / ".local" / "bin").mkdir(parents=True)
+        (home / ".claude" / "skills").mkdir(parents=True)
+        other = self.root / "other-tool"
+        other.write_text("#!/bin/sh\n")
+        command = home / ".local" / "bin" / "yt2agent"
+        command.symlink_to(other)
+        env_ = dict(os.environ, HOME=str(home), YT2AGENT_HOME=str(home / ".yt2agent"))
+        run = lambda *a: subprocess.run(["bash", str(ROOT / "install.sh"), *a], capture_output=True, text=True, env=env_)
+        r = run("--no-setup")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.readlink(command), str(other), "someone else's command is not replaced")
+        self.assertIn("does not point at this tool", r.stdout)
+        self.assertEqual(run("--uninstall", "--yes").returncode, 0)
+        self.assertEqual(os.readlink(command), str(other), "and not removed")
+        # Its own link is made, updated and removed as before.
+        command.unlink()
+        self.assertEqual(run("--no-setup").returncode, 0)
+        self.assertTrue(os.readlink(command).endswith("/youtube-to-agent/scripts/yt2agent"))
+        self.assertEqual(run("--no-setup").returncode, 0)
+        self.assertEqual(run("--uninstall", "--yes").returncode, 0)
+        self.assertFalse(command.is_symlink())
+        # A skill folder that is a link to a checkout is a development setup: uninstall leaves it.
+        dev = home / ".claude" / "skills" / "youtube-to-agent"
+        dev.symlink_to(ROOT / "skills" / "youtube-to-agent")
+        r = run("--uninstall", "--yes")
+        self.assertTrue(dev.is_symlink(), r.stdout)
+        self.assertIn("development setup", r.stdout)
 
     def test_a_video_id_that_starts_with_a_dash_is_not_read_as_an_option(self):
         from yt2agent_lib import cli

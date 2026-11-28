@@ -32,8 +32,10 @@ def classify(item: str) -> dict:
         else:
             return {"kind": "other", "url": item}
     u = urlparse(item)
-    host = u.netloc.lower().replace("www.", "").replace("m.", "").replace("music.", "")
-    if not any(host.endswith(h) for h in YT_HOSTS):
+    # The host has to be YouTube itself or a name under it. "notyoutube.com" is neither.
+    host = (u.hostname or "").lower()
+    host = next((h for h in YT_HOSTS if host == h or host.endswith("." + h)), None)
+    if not host:
         return {"kind": "other", "url": item}
     q = parse_qs(u.query)
     path = u.path.rstrip("/")
