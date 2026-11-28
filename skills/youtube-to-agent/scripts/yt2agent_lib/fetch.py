@@ -102,7 +102,7 @@ def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> t
     backend = cfg.get("whisper_backend")
     if backend not in ("mlx", "faster") or not env.venv_python().exists():
         raise env.ToolError("no captions, and Whisper is not set up. Run: yt2agent setup")
-    model = model or cfg.get("whisper_model") or env.DEFAULT_MODELS[backend]
+    model = env.model_for(backend, model or cfg.get("whisper_model"))
     r = _ytdlp(["-f", "ba[ext=m4a]/ba/b", "-N", "8", "--no-playlist", "-o", str(tmp / "audio.%(ext)s"), url],
                timeout=3600)
     audio = next((p for p in tmp.glob("audio.*") if p.suffix not in (".part", ".ytdl")), None)
@@ -113,7 +113,8 @@ def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> t
         raise env.ToolError(f"could not download the audio ({status}): {hint}")
     out = tmp / "whisper.json"
     runner = Path(__file__).with_name("whisper_run.py")
-    cmd = [str(env.venv_python()), str(runner), str(audio), str(out), "--backend", backend, "--model", model]
+    cmd = [str(env.venv_python()), str(runner), str(audio), str(out), "--backend", backend, "--model", model,
+           "--ffmpeg", env.need_ffmpeg()]
     if lang and lang != "auto":
         cmd += ["--language", lang]
     budget = int((meta.get("duration") or 1800) * 3 + 1200)

@@ -69,7 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lang", default="en", help="caption language (default: en)")
     p.add_argument("--whisper", default="auto", choices=["auto", "always", "never"],
                    help="auto: only when there are no captions (default). always: skip captions. never: captions only")
-    p.add_argument("--model", help="Whisper model override, for example medium or large-v3")
+    p.add_argument("--model", help="Whisper model override: a short name such as base or large-v3 with "
+                                   "faster-whisper, a Hugging Face repo name (mlx-community/...) on Apple Silicon")
     p.add_argument("--max", type=int, dest="cap", help="cap on videos taken from each channel or playlist (default: 10)")
     p.add_argument("--playlist", action="store_true", help="when a video link carries a playlist, take the whole playlist")
     p.add_argument("--force", action="store_true", help="fetch again even if a transcript is already there")

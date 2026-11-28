@@ -31,6 +31,21 @@ DEFAULT_MODELS = {
 EARSHOT_SPEC = "earshot @ git+https://github.com/Leonxlnx/earshot@v1.0.0"
 
 
+def model_for(backend: str, wanted: str | None = None) -> str:
+    """The model name to hand a backend. The two backends name models differently: mlx takes a
+    Hugging Face repo (mlx-community/...), faster-whisper takes its own short names (small,
+    medium, large-v3). A name saved for one is never passed to the other."""
+    name = (wanted or "").strip()
+    if not name:
+        return DEFAULT_MODELS[backend]
+    if backend == "faster" and name.startswith("mlx-community/"):
+        return DEFAULT_MODELS["faster"]
+    if backend == "mlx" and "/" not in name:
+        raise ToolError(f"on Apple Silicon the model is a Hugging Face repo name, for example "
+                        f"{DEFAULT_MODELS['mlx']}. Got: {name}")
+    return name
+
+
 class ToolError(Exception):
     """A problem the user can fix. The message says how."""
 
@@ -280,7 +295,9 @@ def setup(whisper: str = "auto", with_earshot: bool = False, bootstrap_uv: bool 
     cfg.update({
         "version": __version__,
         "whisper_backend": backend,
-        "whisper_model": cfg.get("whisper_model") or DEFAULT_MODELS.get(backend),
+        # a model saved for the other backend does not carry over
+        "whisper_model": (cfg.get("whisper_model") if cfg.get("whisper_backend") == backend else None)
+                         or DEFAULT_MODELS.get(backend),
         "impersonate": impersonation_ok(ytdlp) if ytdlp else False,
         "earshot": earshot,
         "updated": time.strftime("%Y-%m-%d"),

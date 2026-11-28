@@ -26,6 +26,7 @@ Start with `yt2agent doctor`. It names what is missing and the command that fixe
 | Transcription is slow on a machine without a GPU | The default `small` model on a processor | Accept it, or pass `--model base` for speed. For quality on a strong machine, `--model large-v3` |
 | Repeated lines over music | Whisper loops on non-speech audio | The tool drops exact repeats. Treat a music-heavy transcript as low value |
 | Names and brands spelled wrong | Whisper and auto-captions guess at names | Correct them in your notes, outside quotation marks |
+| "the model is a Hugging Face repo name" | A short model name passed on Apple Silicon | With `mlx-whisper`, `--model` takes a repo name such as `mlx-community/whisper-large-v3-turbo`. Short names (`base`, `large-v3`) are for `faster-whisper` |
 | `mlx-whisper` did not install | Not Apple Silicon, or an unsupported Python | Setup falls back to faster-whisper on its own. Force it with `yt2agent setup --whisper faster` |
 
 ## Frames

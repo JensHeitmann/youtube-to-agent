@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -119,14 +121,6 @@ def _inside(dest: Path, parent: Path) -> Path:
     return dest
 
 
-def _refuse_unfinished(build: Path) -> None:
-    from .verify import text_files
-    left = [p.relative_to(build).as_posix() for p, text in text_files(build) if "{{" in text]
-    if left:
-        raise env.ToolError("this build still has unfilled {{...}} template text in: " + ", ".join(left)
-                            + ". Finish it and run check before installing.")
-
-
 def skill_header(skill_text: str, name: str) -> tuple[str, str]:
     """The installed skill's header, rebuilt from the lines a skill needs, and its body.
     A skill header can pre-approve tools and attach hooks. A build never gets to do that."""
@@ -174,19 +168,56 @@ def subagent_header(wrapper_text: str, name: str) -> tuple[str, str]:
     return header, ", ".join(tools)
 
 
+def _exact(build: Path, name: str) -> Path | None:
+    """The file with this name at the top of the build, spelled exactly. On a file system
+    that ignores case, `skill.md` would otherwise pass for `SKILL.md`."""
+    matches = [p for p in build.iterdir() if p.name.lower() == name.lower()]
+    if not matches:
+        return None
+    if len(matches) > 1 or matches[0].name != name or matches[0].is_symlink() or not matches[0].is_file():
+        raise env.ToolError(f"the build must hold exactly one plain file named {name}, spelled that way")
+    return matches[0]
+
+
+def _swap_in(stage: Path, dest: Path) -> None:
+    """Put a fully written folder in place in one move, so a failure never leaves half an install."""
+    if dest.exists():
+        old = Path(tempfile.mkdtemp(prefix=f".{dest.name}.old.", dir=dest.parent))
+        dest.rename(old / dest.name)
+        stage.rename(dest)
+        shutil.rmtree(old, ignore_errors=True)
+    else:
+        stage.rename(dest)
+
+
 def install(build_dir: str, scope: str = "user", force: bool = False, project_dir: str = ".",
             corpus_dir: str | None = None) -> int:
+    """Install a finished build into Claude Code. A build is written from video transcripts,
+    so it is treated as outside content: every check below runs before anything is written."""
+    from . import verify
+
     build = Path(build_dir).expanduser().resolve()
     base = Path.home() / ".claude" if scope == "user" else Path(project_dir).expanduser().resolve() / ".claude"
-    if not (build / "SKILL.md").exists() and not (build / "AGENT.md").exists():
+    if not build.is_dir():
+        raise env.ToolError(f"{build} is not a folder")
+    skill_file = _exact(build, "SKILL.md")
+    agent_file = _exact(build, "AGENT.md")
+    if not skill_file and not agent_file:
         raise env.ToolError(f"{build} has no SKILL.md or AGENT.md")
-    _refuse_unfinished(build)
-    links = sorted(p.relative_to(build).as_posix() for p in build.rglob("*") if p.is_symlink())
-    if links:
-        raise env.ToolError("this build contains links to other files, which are never installed: "
-                            + ", ".join(links[:5]))
-    from . import verify
-    loaders = verify.runs_on_load(build)
+
+    def rel(path: Path) -> str:
+        return path.relative_to(build).as_posix()
+
+    # ---- checks: nothing is written until all of them pass
+    texts, odd = verify.read_build(build)
+    if odd:
+        raise env.ToolError("a build carries text files and images only, and no links. Remove: "
+                            + ", ".join(odd[:6]))
+    left = [rel(p) for p, text in texts.items() if "{{" in text]
+    if left:
+        raise env.ToolError("this build still has unfilled {{...}} template text in: " + ", ".join(left)
+                            + ". Finish it and run check before installing.")
+    loaders = [rel(p) for p, text in texts.items() if verify.RUNS_ON_LOAD.search(text)]
     if loaders:
         raise env.ToolError("these files contain a command written as !`...`, which would run when the skill "
                             "loads. Builds never carry one: " + ", ".join(loaders[:5]))
@@ -195,46 +226,64 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
         if report.failed:
             verify.print_report(report)
             raise env.ToolError("the build does not pass check, so it was not installed")
-    done = []
-    if (build / "SKILL.md").exists():
-        text = (build / "SKILL.md").read_text(encoding="utf-8")
+
+    skill_plan = agent_plan = None
+    if skill_file:
+        text = texts[skill_file]
         name = _safe_name(frontmatter(text).get("name") or build.name, "skill")
         header, body = skill_header(text, name)
         dest = _inside(base / "skills" / name, base / "skills")
         if dest.exists() and not force:
-            raise env.ToolError(f"{dest} already exists. Pass --force to update it in place.")
-        shutil.copytree(build, dest, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("__pycache__", ".DS_Store", ".git", "claude-subagent.md"))
-        if verify.RUNS_ON_LOAD.search(body):   # the exact text about to be written, checked once more
-            raise env.ToolError("SKILL.md contains a command that would run when the skill loads")
-        for stray in dest.iterdir():           # one SKILL.md, under that exact name
-            if stray.is_file() and stray.name.lower() == "skill.md" and stray.name != "SKILL.md":
-                stray.unlink()
-        (dest / "SKILL.md").write_text(header + "\n\n" + body, encoding="utf-8")
+            raise env.ToolError(f"{dest} already exists. Pass --force to replace it.")
+        skill_plan = (name, header + "\n\n" + body, dest)
+    if agent_file:
+        wrapper = _exact(build, "claude-subagent.md")
+        if not wrapper:
+            raise env.ToolError("this agent has no claude-subagent.md. Paste AGENT.md as a system prompt instead, "
+                                "or add the wrapper from the template.")
+        name = _safe_name(frontmatter(texts[wrapper]).get("name") or build.name, "agent")
+        front, tools = subagent_header(texts[wrapper], name)
+        dest = _inside(base / "agents" / f"{name}.md", base / "agents")
+        if dest.exists() and not force:
+            raise env.ToolError(f"{dest} already exists. Pass --force to replace it.")
+        depth = sorted(p.name for p in (build / "knowledge").glob("*.md")) if (build / "knowledge").is_dir() else []
+        pointer = (f"\n\n---\n\nDepth files, read only when a task needs the detail: `{build}/knowledge/` "
+                   f"({', '.join(depth) or 'none'}), `{build}/STANDARD.md`, `{build}/EXAMPLE.md`, "
+                   f"`{build}/SOURCES.md`. Everything needed to run a session is above.\n")
+        agent_plan = (name, front + "\n\n" + texts[agent_file].strip() + pointer, tools, dest)
+
+    # ---- writes: each lands whole or not at all
+    done = []
+    if skill_plan:
+        name, skill_text, dest = skill_plan
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix=f".{name}.new.", dir=dest.parent))
+        try:
+            shutil.copytree(build, stage, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(*verify.IGNORED_NAMES, "claude-subagent.md"))
+            (stage / "SKILL.md").write_text(skill_text, encoding="utf-8")
+            stage.chmod(0o755)
+            _swap_in(stage, dest)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
         done.append(f"skill  -> {dest}  (say what you want, or type /{name})")
         code = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*")
                       if p.is_file() and (p.suffix.lower() in CODE_SUFFIXES or p.stat().st_mode & 0o111))
         if code:
             done.append(f"         it ships {len(code)} script(s), written from video transcripts. Read them "
                         f"before you let it run them: {', '.join(code[:6])}")
-    if (build / "AGENT.md").exists():
-        wrapper = build / "claude-subagent.md"
-        if not wrapper.exists():
-            raise env.ToolError("this agent has no claude-subagent.md. Paste AGENT.md as a system prompt instead, "
-                                "or add the wrapper from the template.")
-        head = wrapper.read_text(encoding="utf-8")
-        name = _safe_name(frontmatter(head).get("name") or build.name, "agent")
-        front, tools = subagent_header(head, name)
-        body = re.sub(r"^\s+", "", (build / "AGENT.md").read_text(encoding="utf-8"))
-        depth = [p.name for p in (build / "knowledge").glob("*.md")] if (build / "knowledge").is_dir() else []
-        pointer = (f"\n\n---\n\nDepth files, read only when a task needs the detail: `{build}/knowledge/` "
-                   f"({', '.join(sorted(depth)) or 'none'}), `{build}/STANDARD.md`, `{build}/EXAMPLE.md`, "
-                   f"`{build}/SOURCES.md`. Everything needed to run a session is above.\n")
-        dest = _inside(base / "agents" / f"{name}.md", base / "agents")
-        if dest.exists() and not force:
-            raise env.ToolError(f"{dest} already exists. Pass --force to replace it.")
+    if agent_plan:
+        name, agent_text, tools, dest = agent_plan
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(front + "\n\n" + body.rstrip() + pointer, encoding="utf-8")
+        tmp = dest.with_name(f".{dest.name}.new")
+        try:
+            tmp.write_text(agent_text, encoding="utf-8")
+            os.replace(tmp, dest)
+        except BaseException:
+            if tmp.exists():
+                tmp.unlink()
+            raise
         done.append(f"agent  -> {dest}  (ask for the {name} agent by name; keep {build} where it is, "
                     "the agent reads its depth files from there)")
         done.append(f"         tools it may use: {tools}. Read the file before you rely on it: it was written "

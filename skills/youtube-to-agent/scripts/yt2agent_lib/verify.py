@@ -39,19 +39,39 @@ SKILL_KEYS = {"name", "description", "license", "compatibility"}   # and an inst
 RUNS_ON_LOAD = re.compile(r"!`|^\s*```!", re.M)
 
 
-def text_files(build: Path):
-    """Every file in a build that reads as text, whatever its name or the case of its suffix."""
+IGNORED_NAMES = ("__pycache__", ".DS_Store", ".git")   # never read and never installed
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+MAX_TEXT_BYTES = 5_000_000
+
+
+def read_build(build: Path) -> tuple[dict[Path, str], list[str]]:
+    """Every file in a build as text, plus the files that are neither text nor an image.
+    Nothing is skipped quietly: a file that cannot be read as text is reported, so the
+    caller can refuse it. Names and suffixes are not trusted, the bytes are."""
+    texts: dict[Path, str] = {}
+    odd: list[str] = []
     for path in sorted(build.rglob("*")):
-        if not path.is_file() or path.is_symlink() or ".git" in path.parts or path.stat().st_size > 2_000_000:
+        rel = path.relative_to(build)
+        if any(part in IGNORED_NAMES for part in rel.parts):
+            continue
+        if path.is_symlink():
+            odd.append(f"{rel.as_posix()} (a link)")
+            continue
+        if not path.is_file():
+            continue
+        if path.suffix.lower() in IMAGE_SUFFIXES:
             continue
         data = path.read_bytes()
-        if b"\0" in data[:4096]:
+        if b"\0" in data or len(data) > MAX_TEXT_BYTES:
+            odd.append(rel.as_posix())
             continue
-        yield path, data.decode("utf-8", errors="replace")
+        texts[path] = data.decode("utf-8", errors="replace")
+    return texts, odd
 
 
 def runs_on_load(build: Path) -> list[str]:
-    return [p.relative_to(build).as_posix() for p, text in text_files(build) if RUNS_ON_LOAD.search(text)]
+    texts, _ = read_build(build)
+    return [p.relative_to(build).as_posix() for p, text in texts.items() if RUNS_ON_LOAD.search(text)]
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
 
 
@@ -184,9 +204,15 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
         for m in SECRET.finditer(text):
             rep.fail("secret", "something shaped like an API key or private key", f"{rel}:{_line(text, m.start())}")
             clean = False
-    for rel in runs_on_load(build):
-        rep.fail("safety", "a command written as !`...` would run when the skill loads. A build never carries "
-                           "one: write the command as plain text for the user to run", rel)
+    every, odd = read_build(build)
+    for path, text in every.items():
+        if RUNS_ON_LOAD.search(text):
+            rep.fail("safety", "a command written as !`...` would run when the skill loads. A build never "
+                               "carries one: write the command as plain text for the user to run",
+                     path.relative_to(build).as_posix())
+            clean = False
+    for rel in odd:
+        rep.fail("safety", "a build carries text files and images only; this is neither", rel)
         clean = False
     if example_pending:
         rep.warn("unfilled", "the example file still holds its template text. Fill it from the cold test, then "

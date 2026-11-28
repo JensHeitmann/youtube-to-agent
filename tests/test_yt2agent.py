@@ -181,6 +181,16 @@ class Fetch(unittest.TestCase):
         self.assertEqual(classify_error("ERROR: Video unavailable")[0], "unavailable")
         self.assertEqual(classify_error("ERROR: something odd")[0], "failed")
 
+    def test_a_model_saved_for_one_backend_is_not_passed_to_the_other(self):
+        from yt2agent_lib import env
+        self.assertEqual(env.model_for("faster", "mlx-community/whisper-large-v3-turbo"), "small")
+        self.assertEqual(env.model_for("faster", "large-v3"), "large-v3")
+        self.assertEqual(env.model_for("faster", None), "small")
+        self.assertEqual(env.model_for("mlx", None), env.DEFAULT_MODELS["mlx"])
+        self.assertEqual(env.model_for("mlx", "mlx-community/whisper-tiny"), "mlx-community/whisper-tiny")
+        with self.assertRaises(env.ToolError):
+            env.model_for("mlx", "base")
+
     def test_metadata_whitelist_has_no_download_urls(self):
         for leaky in ("formats", "url", "requested_formats", "thumbnails", "automatic_captions", "subtitles",
                       "http_headers"):
@@ -501,6 +511,37 @@ class Install(unittest.TestCase):
             with self.assertRaises(ToolError, msg=name):
                 self.install(deep)
         self.assertFalse((self.project / ".claude").exists())
+
+    def test_a_file_that_cannot_be_read_as_text_is_refused_not_skipped(self):
+        from yt2agent_lib.env import ToolError
+        cdir = make_corpus(self.root)
+        tick = "`"
+        skill = write_skill(self.root / "build" / "blob-skill", "Steps.")
+        (skill / "references" / "hidden.md").write_bytes(b"\0\0padding\0 !" + tick.encode() + b"id" + tick.encode())
+        with self.assertRaises(ToolError):
+            self.install(skill)
+        rep = verify.check_build(str(skill), str(cdir))
+        self.assertTrue(any(i["check"] == "safety" and i["level"] == "fail" for i in rep.items))
+        self.assertFalse((self.project / ".claude").exists())
+
+    def test_a_refused_build_leaves_nothing_behind(self):
+        from yt2agent_lib.env import ToolError
+        skill = write_skill(self.root / "build" / "half-skill", "Steps.")
+        text = (skill / "SKILL.md").read_text().replace("\n---\n\n# Demo", "\nhooks: x\n---\n\n# Demo")
+        (skill / "SKILL.md").write_text(text)
+        with self.assertRaises(ToolError):
+            self.install(skill)
+        self.assertFalse((self.project / ".claude").exists(), "no folder, no partial copy")
+
+    def test_force_replaces_the_whole_install(self):
+        skill = write_skill(self.root / "build" / "demo-skill", "Steps.")
+        (skill / "references" / "old.md").write_text("old\n")
+        self.install(skill)
+        (skill / "references" / "old.md").unlink()
+        self.install(skill, force=True)
+        home = self.project / ".claude" / "skills"
+        self.assertFalse((home / "demo-skill" / "references" / "old.md").exists(), "a removed file does not linger")
+        self.assertEqual([p.name for p in home.iterdir()], ["demo-skill"], "no staging folders left")
 
     def test_links_to_other_files_are_never_installed(self):
         from yt2agent_lib.env import ToolError
