@@ -34,10 +34,11 @@ TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "template
 NOTE = re.compile(r"\bTODO\b|\bTBD\b|\bFIXME\b|\[[Ff]ill[^\]\n]*\]")
 FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.M | re.S)
 INLINE_CODE = re.compile(r"`[^`\n]+`")
-# A video's title and channel are the uploader's words, never template text: a title may say
-# TODO, and may carry brackets of its own.
-VIDEO_LINK = re.compile(r"\[(?:[^\[\]\n]|\[[^\]\n]*\])*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)")
-SOURCE_ROW = re.compile(r"^\|\s*S\d+\s*\|\s*\[[^\n]*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)\s*\|[^\n]*$", re.M)
+# A row of the generated sources table: | S1 | [title](link) | channel | ... all on one line,
+# with the link as the whole second cell. The title and channel are the uploader's words,
+# never template text: a title may say TODO, and may carry brackets of its own.
+SOURCE_ROW = re.compile(r"^\|[ \t]*S\d+[ \t]*\|[ \t]*\[[^|\n]*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)"
+                        r"[ \t]*\|[^\n]*$", re.M)
 PROSE_SUFFIXES = {".md", ".markdown", ".txt"}
 HOME_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Z]:\\Users\\[^\\\s]+\\)")
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
@@ -123,19 +124,43 @@ def template_text() -> set[str]:
     return _shipped
 
 
-def leftovers(path: Path, text: str) -> list[tuple[int, str]]:
+def uploader_words(manifest: dict) -> list[tuple[str, str, str, str]]:
+    """Per source: key, video id, and the title and channel as the sources table prints them."""
+    return [(s["key"], s["id"], (s.get("title") or s["id"]).replace("|", "/"),
+             (s.get("channel") or "").replace("|", "/"))
+            for s in manifest.get("sources") or [] if s.get("key") and s.get("id")]
+
+
+def _blank_uploader(text: str, uploader: list[tuple[str, str, str, str]]) -> str:
+    """Set aside a title only where it is the link text of its own video in its own row,
+    and a channel only in the cell right after that link. Everything else is still read."""
+    for key, vid, title, channel in uploader:
+        row = re.compile(r"^(\|[ \t]*" + re.escape(key) + r"[ \t]*\|[ \t]*\[)" + re.escape(title)
+                         + r"(\]\(https://www\.youtube\.com/watch\?v=" + re.escape(vid) + r"\)[ \t]*\|)"
+                         + r"(?:([ \t]*)" + re.escape(channel) + r"(?=[ \t]*\|))?", re.M)
+        text = row.sub(lambda m: m.group(1) + " " * len(title) + m.group(2)
+                       + ("" if m.group(3) is None else m.group(3) + " " * len(channel)), text)
+    return text
+
+
+def leftovers(path: Path, text: str,
+              uploader: list[tuple[str, str, str, str]] | None = None) -> list[tuple[int, str]]:
     """Template text nobody replaced, as (position, text).
 
     A block the templates ship with is unfilled wherever it sits: in any file, inside a code
     fence or not. Any other {{...}} counts only in a prose file and outside code, because
     `{{ user.name }}` is ordinary syntax in half the languages a coding tutorial teaches.
-    A video title is never template text."""
+
+    In SOURCES.md a video's title and channel are the uploader's words, and a title may say
+    TODO. With the corpus at hand (`uploader`), a title is set aside where it is the link text
+    of its own video, and a channel in the cell after it. Without the corpus, the two cells of
+    a generated table row are."""
     shipped = template_text()
     found = {m.start(): m.group(0) for m in BRACES.finditer(text) if m.group(0) in shipped}
     scan = text
-    if path.name == "SOURCES.md":   # rows first: they are told by their link
-        scan = SOURCE_ROW.sub(_blank_title_and_channel, scan)
-    scan = VIDEO_LINK.sub(_blank, scan)
+    if path.name == "SOURCES.md":
+        scan = (SOURCE_ROW.sub(_blank_title_and_channel, text) if uploader is None
+                else _blank_uploader(text, uploader))
     prose = path.suffix.lower() in PROSE_SUFFIXES
     if prose:
         scan = INLINE_CODE.sub(_blank, FENCE.sub(_blank, scan))
@@ -314,9 +339,10 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
     clean = True
     example_pending = 0
     mine = own_homes(build, root)
+    uploader = uploader_words(manifest)
     for path, text in texts.items():
         rel = str(path.relative_to(build))
-        for pos, left in leftovers(path, text):
+        for pos, left in leftovers(path, text, uploader):
             if draft and path.name.lower() == "example.md":
                 example_pending += 1
                 continue

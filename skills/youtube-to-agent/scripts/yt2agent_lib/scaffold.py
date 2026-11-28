@@ -193,7 +193,8 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
     if odd:
         raise env.ToolError("a build carries text files and images only, and no links. Remove: "
                             + ", ".join(odd[:6]))
-    left = [rel(p) for p, text in texts.items() if verify.leftovers(p, text)]
+    uploader = verify.uploader_words(corpus.load(Path(corpus_dir).expanduser())) if corpus_dir else None
+    left = [rel(p) for p, text in texts.items() if verify.leftovers(p, text, uploader)]
     if left:
         raise env.ToolError("this build still has unfilled template text ({{...}} or a note to self) in: "
                             + ", ".join(left) + ". Finish it and run check before installing.")

@@ -894,6 +894,7 @@ class Review(unittest.TestCase):
                 "Bind it with " + tick + "{{ user.name }}" + tick + " in the template.\n\n"
                 "```html\n<li>{{ item.title }}</li>  <!-- TODO in the video too -->\n```\n")
         build = write_skill(self.root / "code-skill", body)
+        self.retitle([("Build a TODO App", "Test"), ("Talk 2", "Test")])
         (build / "references" / "SOURCES.md").write_text(
             "| S1 | [Build a TODO App](https://www.youtube.com/watch?v=vid00000001) |\n\nvid00000002\n")
         rep = verify.check_build(str(build), str(self.cdir))
@@ -922,24 +923,43 @@ class Review(unittest.TestCase):
             else:
                 os.environ["HOME"] = old
 
+    def retitle(self, names):
+        manifest = corpus.load(self.cdir)
+        for src, (title, channel) in zip(manifest["sources"], names):
+            src["title"], src["channel"] = title, channel
+        corpus.save(self.cdir, manifest)
+
     def test_a_title_or_channel_is_never_template_text(self):
+        self.retitle([("React TODO App [Full Course] | Part 1", "TBD Games"), ("Talk", "FIXME Studio")])
         build = write_skill(self.root / "titles", "A rule. [S1 0:08] [S2 0:04]")
-        (build / "references" / "SOURCES.md").write_text(
-            "| Key | Video | Channel |\n|---|---|---|\n"
-            "| S1 | [React TODO App [Full Course]](https://www.youtube.com/watch?v=vid00000001) | TBD Games |\n"
-            "| S2 | [Talk](https://www.youtube.com/watch?v=vid00000002) | FIXME Studio |\n")
+        (build / "references" / "SOURCES.md").write_text(scaffold.sources_md(corpus.load(self.cdir)).split("## What")[0])
+        self.assertIn("React TODO App [Full Course] / Part 1", (build / "references" / "SOURCES.md").read_text())
         rep = verify.check_build(str(build), str(self.cdir))
         self.assertFalse(any(i["check"] == "unfilled" for i in rep.items), rep.items)
-        # Only those two cells, and only in the sources table: a note to self anywhere else still fails.
-        row = "| S1 | [Talk](https://www.youtube.com/watch?v=vid00000001) | Test | TODO: date |\n"
-        (build / "references" / "SOURCES.md").write_text(row + "\nvid00000002\n")
-        self.assertTrue(any(i["check"] == "unfilled" for i in verify.check_build(str(build), str(self.cdir)).items))
+        self.assertEqual(scaffold.install(str(build), scope="project", project_dir=str(self.root / "p1")), 0,
+                         "and without the corpus at hand, a generated row still installs")
+        # Each source's own words, once, in its own row. A note to self in the same table still fails.
+        self.retitle([("TODO", "TBD Games"), ("Talk", "FIXME Studio")])
+        for row in ("| S1 | [TODO](https://www.youtube.com/watch?v=vid00000001) | TBD Games | TODO: date |\n",
+                    "| S1 | [TODO](https://www.youtube.com/watch?v=vid00000001) | FIXME Studio |\n",
+                    "| S2 | [Talk](https://www.youtube.com/watch?v=vid00000002) | TODO: whose channel |\n",
+                    "TBD Games\n\n| S2 | [Talk](https://www.youtube.com/watch?v=vid00000002) | FIXME Studio |\n"):
+            (build / "references" / "SOURCES.md").write_text(row + "\nvid00000002\n")
+            self.assertTrue(any(i["check"] == "unfilled" for i in verify.check_build(str(build), str(self.cdir)).items), row)
         (build / "references" / "SOURCES.md").write_text("vid00000001 vid00000002\n")
         (build / "references" / "decisions.md").write_text(
             "| S1 | https://www.youtube.com/watch?v=vid00000001 | TODO: write the decision rule |\n"
             "| S1 | [Talk](https://www.youtube.com/watch?v=vid00000001) | TODO: write the rule |\n")
         where = [i["where"] for i in verify.check_build(str(build), str(self.cdir)).items if i["check"] == "unfilled"]
         self.assertEqual(where, ["references/decisions.md:1", "references/decisions.md:2"])
+        link = "[Talk](https://www.youtube.com/watch?v=vid00000001)"
+        for hidden in (f"| S1 | [note] | TODO: write rule | {link} | done |\n",      # a link label over several cells
+                       f"| S1 | {link}\n| TODO: write rule |\n",                     # a row broken over two lines
+                       f"See [TODO: name this]({link[7:-1]}) for more.\n"):          # a note inside a link's own text
+            (build / "references" / "SOURCES.md").write_text(hidden + "\nvid00000001 vid00000002\n")
+            rep = verify.check_build(str(build), str(self.cdir))
+            self.assertTrue(any(i["check"] == "unfilled" and i["where"].startswith("references/SOURCES.md")
+                                for i in rep.items), hidden)
 
     def test_a_video_with_one_written_track_and_no_language_is_read_from_it(self):
         def german(tmp, vid, args):
