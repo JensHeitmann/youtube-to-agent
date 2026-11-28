@@ -120,6 +120,9 @@ def tool_env() -> dict:
     # The speech model is over a gigabyte. It goes in the tool home, not in a cache folder
     # elsewhere, so removing the tool home removes it.
     env["HF_HOME"] = str(home() / "models")
+    # The small caches yt-dlp and deno keep go there too, for the same reason.
+    env["XDG_CACHE_HOME"] = str(home() / "cache")
+    env["DENO_DIR"] = str(home() / "cache" / "deno")
     return env
 
 

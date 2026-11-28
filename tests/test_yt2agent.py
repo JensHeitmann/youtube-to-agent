@@ -1116,7 +1116,8 @@ class Review(unittest.TestCase):
         old = os.environ.get("YT2AGENT_HOME")
         os.environ["YT2AGENT_HOME"] = str(self.root / "tool-home")
         try:
-            inside = [env.tool_env()["HF_HOME"], env.uv_env()["UV_PYTHON_INSTALL_DIR"]]
+            inside = [env.tool_env()["HF_HOME"], env.tool_env()["XDG_CACHE_HOME"], env.tool_env()["DENO_DIR"],
+                      env.uv_env()["UV_PYTHON_INSTALL_DIR"]]
             self.assertEqual((env.uv_env()["UV_NO_CACHE"], env.uv_env()["PIP_NO_CACHE_DIR"]), ("1", "1"),
                              "no download cache is left anywhere")
         finally:
