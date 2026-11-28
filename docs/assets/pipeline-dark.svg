@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" width="1200" height="430" role="img" aria-label="How youtube-to-agent works: links, corpus, notes, core, build, then check, cold test and install">
+<style>.t{font:600 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#e6edf3}.b{font:400 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#9198a1}.n{font:600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#4493f8}.k{font:600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#4493f8}.h{font:600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#9198a1;letter-spacing:.08em}</style>
+<rect x="20" y="24" width="200" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+<rect x="38" y="42" width="26" height="22" rx="6" fill="#121d2f"/>
+<text class="n" x="51" y="57" text-anchor="middle">1</text>
+<text class="t" x="74" y="59">Links</text>
+<text class="b" x="38" y="94">One video, a playlist</text>
+<text class="b" x="38" y="114">or a whole channel</text>
+<path d="M228 99.0 H250" stroke="#4493f8" stroke-width="1.6" fill="none"/>
+<path d="M245 94.0 L252 99.0 L245 104.0" stroke="#4493f8" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="260" y="24" width="200" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+<rect x="278" y="42" width="26" height="22" rx="6" fill="#121d2f"/>
+<text class="n" x="291" y="57" text-anchor="middle">2</text>
+<text class="t" x="314" y="59">Corpus</text>
+<text class="b" x="278" y="94">Captions first, local</text>
+<text class="b" x="278" y="114">Whisper when there are</text>
+<text class="b" x="278" y="134">none, frames for screens</text>
+<path d="M468 99.0 H490" stroke="#4493f8" stroke-width="1.6" fill="none"/>
+<path d="M485 94.0 L492 99.0 L485 104.0" stroke="#4493f8" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="500" y="24" width="200" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+<rect x="518" y="42" width="26" height="22" rx="6" fill="#121d2f"/>
+<text class="n" x="531" y="57" text-anchor="middle">3</text>
+<text class="t" x="554" y="59">Notes</text>
+<text class="b" x="518" y="94">Every video read in full,</text>
+<text class="b" x="518" y="114">every line tagged with</text>
+<text class="b" x="518" y="134">its source and minute</text>
+<path d="M708 99.0 H730" stroke="#4493f8" stroke-width="1.6" fill="none"/>
+<path d="M725 94.0 L732 99.0 L725 104.0" stroke="#4493f8" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="740" y="24" width="200" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+<rect x="758" y="42" width="26" height="22" rx="6" fill="#121d2f"/>
+<text class="n" x="771" y="57" text-anchor="middle">4</text>
+<text class="t" x="794" y="59">Core</text>
+<text class="b" x="758" y="94">What the sources agree</text>
+<text class="b" x="758" y="114">on, where they differ,</text>
+<text class="b" x="758" y="134">what they leave out</text>
+<path d="M948 99.0 H970" stroke="#4493f8" stroke-width="1.6" fill="none"/>
+<path d="M965 94.0 L972 99.0 L965 104.0" stroke="#4493f8" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="980" y="24" width="200" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+<rect x="998" y="42" width="26" height="22" rx="6" fill="#121d2f"/>
+<text class="n" x="1011" y="57" text-anchor="middle">5</text>
+<text class="t" x="1034" y="59">Build</text>
+<text class="b" x="998" y="94">You pick: a skill,</text>
+<text class="b" x="998" y="114">an agent, or both</text>
+<path d="M1080.0 182 V218" stroke="#4493f8" stroke-width="1.6" fill="none"/>
+<path d="M1075.0 213 L1080.0 220 L1085.0 213" stroke="#4493f8" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="20" y="230" width="1160" height="164" rx="12" fill="#0d1117" stroke="#30363d" stroke-dasharray="5 5"/>
+<text class="h" x="42" y="260">THEN IT PROVES THE BUILD</text>
+<text class="k" x="42.0" y="294">check</text>
+<text class="b" x="42.0" y="318">Every quote word for word.</text>
+<text class="b" x="42.0" y="338">Every citation resolves.</text>
+<text class="b" x="42.0" y="358">Nothing copied wholesale.</text>
+<text class="k" x="414.0" y="294">cold test</text>
+<text class="b" x="414.0" y="318">A fresh agent runs the</text>
+<text class="b" x="414.0" y="338">finished file with nothing</text>
+<text class="b" x="414.0" y="358">else, and the gaps get closed.</text>
+<text class="k" x="786.0" y="294">install</text>
+<text class="b" x="786.0" y="318">Into your coding agent,</text>
+<text class="b" x="786.0" y="338">with read-only tools</text>
+<text class="b" x="786.0" y="358">unless you say otherwise.</text>
+</svg>
