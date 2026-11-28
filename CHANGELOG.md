@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
-- README: the examples show what the two example builds produced, plus four requests to try. The title carries a red play button, and a short "What it does" replaces "Why trust it".
+- README: the pitch is training an AI agent for a company role. A rotating "Turn YouTube into ..." line opens it, the two example builds are shown as short 3D films (a desk scene from one cube, a character jump before and after review), and eight role cards show who to train next. The title carries a red play button, and a short "What it does" replaces "Why trust it".
 
 ## [1.0.0] - 2026-11-27
 

@@ -6,8 +6,15 @@
 </h1>
 
 <p align="center">
-  Give your coding agent YouTube videos. Get back a skill or an agent that does what they teach,<br>
-  with every rule traced to the minute it was said.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roles-dark.svg">
+    <img alt="Turn YouTube into an SEO expert, a social media manager, an SDR, a media buyer, a recruiter, a copywriter, a video editor or a 3D artist" src="docs/assets/roles-light.svg" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  Train an AI agent for a role in your company from the YouTube teachers you trust.<br>
+  It cites the video and minute behind every rule.
 </p>
 
 <p align="center">
@@ -23,22 +30,22 @@
 curl -fsSL https://raw.githubusercontent.com/JensHeitmann/youtube-to-agent/main/install.sh | bash
 ```
 
-No API key. No sudo. Built for Claude Code. Needs Python 3.9+ and git, on macOS or Linux. About 3 GB on Apple Silicon with the speech model.
+Free. Runs on your own Mac or Linux machine inside Claude Code, with no API key. Requirements: [Install options](docs/install.md).
 
 ## Use
 
-1. Open Claude Code in any project.
-2. Paste: `Turn this video into a skill: https://www.youtube.com/watch?v=...`
-3. Once it has read the videos, answer one question: skill, agent, or both?
+1. Open Claude Code.
+2. Paste: `Turn these videos into an agent: https://www.youtube.com/watch?v=...`
+3. It reads the videos, then asks one thing: skill, agent or both?
 
-A playlist or a channel works the same way.
+A playlist or a whole channel works the same way.
 
 ## What it does
 
-1. Reads every video in full. It uses the captions, and transcribes on your machine when there are none.
-2. Pulls out the method: the steps, the settings and the rules.
-3. Writes the skill or the agent, tests it and installs it.
-4. Tags every rule with the video and the minute it came from: `[S2 4:12]` means video 2, 4 minutes 12 seconds in.
+1. Reads every video start to finish, including the settings shown on screen.
+2. Keeps the steps, settings and rules the teacher uses, across every video.
+3. Builds your skill or agent, tests it and installs it, ready to use.
+4. Tags each rule to its video and minute `[S2 4:12]`, so you can check it.
 
 <p align="center">
   <picture>
@@ -47,40 +54,46 @@ A playlist or a channel works the same way.
   </picture>
 </p>
 
-## Skill or agent?
+## Skill or agent: what you get
 
 | | Skill | Agent |
 |---|---|---|
 | The videos teach | a procedure: steps, settings, checklists | judgement: reviewing, auditing, deciding |
-| You get | a short `SKILL.md` with depth in `references/` | one `AGENT.md` that works as a system prompt anywhere |
-| Example | "Model a low-poly house in Blender" | "Review this shot and tell me what to fix first" |
+| You get | a playbook your AI follows, step by step | an expert reviewer you can paste into any AI chat |
+| Example | "Model a desk in Blender" | "Review this shot and tell me what to fix first" |
 
-## Examples
+## Two roles, already trained
 
-**A table, from 8 Blender lessons.** The skill gave seven steps. A script ran them in Blender, with sizes we picked. This is the result.
-
-<p align="center">
-  <a href="examples/blender-modeling-basics"><img alt="A four-legged table rendered in Blender by a script that does the seven steps in order" src="docs/assets/example-table.png" width="400"></a>
-  <a href="examples/blender-modeling-basics"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-steps-dark.svg"><img alt="The seven steps the skill gave for a four-legged table, each tagged with the lesson and the minute it came from" src="docs/assets/example-steps-light.svg" width="400"></picture></a>
-</p>
-
-**A shot review, from 2 animation videos.** Given a jump described in words, the agent scored it and named the one thing to fix first.
+Each learned from under 40 minutes of YouTube and cites the minute of each move.
 
 <p align="center">
-  <a href="examples/animation-reviewer"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-scorecard-dark.svg"><img alt="The agent's scorecard for the jump: nine lines weak, three with nothing to judge, one strong" src="docs/assets/example-scorecard-light.svg" width="400"></picture></a>
-  <a href="examples/animation-reviewer"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-fix-dark.svg"><img alt="The one fix first, the timing: a shorter fall, a held landing and a settle to end on, shown as the jump before and after" src="docs/assets/example-fix-light.svg" width="400"></picture></a>
+  <a href="examples/blender-modeling-basics"><img alt="A desk scene built in Blender from one cube. The cube is scaled, cut, extruded and bevelled into a desk, then a chair, monitor, lamp, bookshelf and studio light are added, each move tagged with its lesson and minute" src="docs/assets/example-studio.gif" width="100%"></a>
 </p>
 
-**More to try.** Ideas for requests. We have not built these.
+**3D Artist.** Trained on 8 Blender lessons, 22 minutes of video. It modeled this full desk scene from one cube and tagged every move to its lesson and minute. [See the build](examples/blender-modeling-basics).
 
 <p align="center">
-  <a href="docs/recipes.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-ask-cold-email-dark.svg"><img alt="Cold email, as an agent. Say: make me an agent that audits my cold emails. Then paste a draft and get the one change most likely to raise replies, with the rewrite" src="docs/assets/example-ask-cold-email-light.svg" width="400"></picture></a>
-  <a href="docs/recipes.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-ask-script-writing-dark.svg"><img alt="Script writing, as a skill. Say: turn these screenwriting lectures into a skill. Then give it a premise and get a beat outline in the method these teachers use" src="docs/assets/example-ask-script-writing-light.svg" width="400"></picture></a>
-  <a href="docs/recipes.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-ask-video-editing-dark.svg"><img alt="Video editing, as a skill. Say: make a skill from these editing tutorials. Then describe a talking-head clip and get the cut list" src="docs/assets/example-ask-video-editing-light.svg" width="400"></picture></a>
-  <a href="docs/recipes.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/example-ask-hooks-dark.svg"><img alt="Short-form hooks, as an agent. Say: build a hook reviewer from this channel's videos about openings. Then paste your first three lines and get a verdict and a fix" src="docs/assets/example-ask-hooks-light.svg" width="400"></picture></a>
+  <a href="examples/animation-reviewer"><img alt="The same character jump twice, side by side. Before: no anticipation, even timing, a frozen landing. After: anticipation, a faster fall, then squash, hold and settle" src="docs/assets/example-jump.gif" width="100%"></a>
 </p>
 
-The full requests, word for word: [recipes](docs/recipes.md).
+**Animation Director.** Trained on 2 animation videos, 37 minutes. It reviewed a stiff character jump and named timing as the first fix. Here is the jump before and after. [See the build](examples/animation-reviewer).
+
+## Your next eight hires
+
+Pick the best teacher for the job. Your agent learns their method and works their way.
+
+<p align="center">
+  <a href="docs/recipes.md"><img alt="SEO Expert, an AI agent trained on site audit walkthroughs and keyword research. It picks the keywords worth a new page, writes a content brief for each writer and flags pages that slipped in rankings. You get a ranked fix list for the week" src="docs/assets/role-seo-expert.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Social Media Manager, an AI agent trained on hook breakdowns and content calendar builds. It plans next week's posting calendar, rewrites one hook for every platform and reads last week's posts for the winners. You get a full week of posts, ready to go" src="docs/assets/role-social-media-manager.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Sales Development Rep, an AI agent trained on cold call role-plays and outbound teardowns. It researches each account before outreach, drafts the three-touch email sequence and preps call openers and objection replies. You get a call list with talk tracks" src="docs/assets/role-sales-development-rep.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Media Buyer, an AI agent trained on ad account audits and campaign build-alongs. It audits the ad account for wasted spend, plans the next round of creative tests and picks which ads to cut and to scale. You get a test plan with budget calls" src="docs/assets/role-media-buyer.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Recruiter, an AI agent trained on sourcing tutorials and interview frameworks. It writes job posts that name the real work, screens resumes against the scorecard and builds the question set for each round. You get a shortlist with screening notes" src="docs/assets/role-recruiter.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Copywriter, an AI agent trained on sales page breakdowns and email critiques. It writes headline options for the page, drafts the weekly email to your list and rewrites ad copy for the next test. You get copy drafts ready for your edit" src="docs/assets/role-copywriter.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Video Editor, an AI agent trained on editing tutorials and pacing breakdowns. It picks the best take of every line, marks where b-roll and captions go and finds the short clips in a long video. You get a timestamped cut list per video" src="docs/assets/role-video-editor.svg" width="400"></a>
+  <a href="docs/recipes.md"><img alt="Customer Support Rep, an AI agent trained on help desk walkthroughs and ticket teardowns. It answers tickets in your house tone, turns repeat questions into help docs and escalates the tickets a human must see. You get reply drafts for the whole queue" src="docs/assets/role-customer-support-rep.svg" width="400"></a>
+</p>
+
+The words to say for each: [recipes](docs/recipes.md).
 
 ## More
 
@@ -96,4 +109,4 @@ Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org
 
 [MIT](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-**Next:** paste the install line, then give Claude Code one video link.
+**Next:** install it, then give it one video from the best teacher for the role you need first.
