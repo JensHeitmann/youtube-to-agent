@@ -30,9 +30,13 @@ SCORES = [
     ("Consistency", "n/a"), ("Staging & Clarity", "strong"), ("Readability & Focus", "weak"),
 ]
 FRAMES, FPS = 48, 24
-# each beat: name, first frame, last frame, height at its end (0 floor, 1 crate, 2 top of the jump)
-BEFORE = [("idle", 1, 11, 0), ("rise", 11, 23, 2), ("fall", 23, 35, 1), ("freeze", 35, 48, 1)]
-AFTER = [("idle", 1, 11, 0), ("rise", 11, 21, 2), ("fall", 21, 27, 1), ("hold, then settle", 27, 48, 1)]
+# each beat: name, first frame, last frame
+BEFORE = [("idle", 1, 11), ("rise", 11, 23), ("fall", 23, 35), ("freeze", 35, 48)]
+AFTER = [("idle", 1, 11), ("rise", 11, 21), ("fall", 21, 27), ("hold, then settle", 27, 48)]
+# her height at a frame: 0 floor, 1 crate, 2 top of the jump. The agent gave the beats, not the
+# shape of the settle, so the dip after the three-frame hold is drawn only to show that she moves.
+BEFORE_PATH = [(1, 0), (11, 0), (23, 2), (35, 1), (48, 1)]
+AFTER_PATH = [(1, 0), (11, 0), (21, 2), (27, 1), (30, 1), (35, 0.6), (43, 1), (48, 1)]
 FIX = ["Make the fall shorter than the rise.", "Hold the landing at least two or three frames.",
        "End on a settle, not a freeze."]
 
@@ -108,32 +112,35 @@ def fix(t: dict) -> str:
     """The one fix the agent asked for first: the shot's height over its 48 frames, before and
     after, with a dot that plays both at the shot's real speed."""
     h = 440
-    blocks = (("da", "Before", BEFORE, 84), ("db", "After, the agent's starting point", AFTER, 214))
-    shot, loop = (FRAMES - 1) / FPS, (FRAMES - 1) / FPS + 1       # seconds: the shot, then a rest
+    blocks = (("da", "Before", BEFORE, BEFORE_PATH, 84),
+              ("db", "After, the agent's starting point", AFTER, AFTER_PATH, 214))
+    loop = (FRAMES - 1) / FPS + 1                                 # seconds: the shot, then a rest
+
+    def drop(hi: float) -> float:
+        """How far below the top of its strip a height is drawn."""
+        return 54 - 20 * hi if hi <= 1 else 34 - 22 * (hi - 1)
+
     css = ""
-    for key, _, beats, top in blocks:
-        level = {0: top + 54, 1: top + 34, 2: top + 12}
-        moves = [(1, 0)] + [(b, hi) for _, _, b, hi in beats]
+    for key, _, _, path, _ in blocks:
         frames = "".join(f'{(f - 1) / FPS / loop * 100:.2f}%{{transform:translate({at(f) - LEFT:.1f}px,'
-                         f'{level[hi] - level[0]}px)}}' for f, hi in moves)
-        css += (f'@keyframes {key}{{{frames}100%{{transform:translate({RIGHT - LEFT}px,{level[1] - level[0]}px)}}}}'
+                         f'{drop(hi) - drop(0):.1f}px)}}' for f, hi in path)
+        css += (f'@keyframes {key}{{{frames}100%{{transform:translate({RIGHT - LEFT}px,{drop(1) - drop(0):.1f}px)}}}}'
                 f'.{key}{{animation:{key} {loop:.3f}s linear infinite}}')
     css += "@media (prefers-reduced-motion:reduce){.da,.db{animation:none}}"
     o = head(h, "The one fix the agent asked for first, the timing. Before, the rise and the fall take the same "
                 "time and the shot ends frozen. After, the fall is shorter, the landing is held and the shot "
                 "ends on a settle", t, css)
     title(o, "THE AGENT'S VERDICT · ONE FIX FIRST", "Fix the timing")
-    for key, label, beats, top in blocks:
-        level = {0: top + 54, 1: top + 34, 2: top + 12}
+    for key, label, beats, path, top in blocks:
         o.append(f'<text class="s" x="{LEFT}" y="{top}">{escape(label)}</text>')
-        o.append(f'<text class="f" x="{RIGHT}" y="{level[1] - 6}" text-anchor="end">on the crate</text>')
-        points = f"{at(1):.1f},{level[0]} " + " ".join(f"{at(b):.1f},{level[hi]}" for _, _, b, hi in beats)
+        o.append(f'<text class="f" x="{RIGHT}" y="{top + drop(1) - 6:.0f}" text-anchor="end">on the crate</text>')
+        points = " ".join(f"{at(f):.1f},{top + drop(hi):.1f}" for f, hi in path)
         o.append(f'<polyline points="{points}" fill="none" stroke="{t["accent"]}" stroke-width="2" '
                  f'stroke-linejoin="round" stroke-linecap="round"/>')
-        o.append(f'<circle class="{key}" cx="{LEFT}" cy="{level[0]}" r="5" fill="{t["accent"]}" '
+        o.append(f'<circle class="{key}" cx="{LEFT}" cy="{top + drop(0):.0f}" r="5" fill="{t["accent"]}" '
                  f'stroke="{t["card"]}" stroke-width="2"/>')
         bar = top + 62
-        for name, a, b, _ in beats:
+        for name, a, b in beats:
             x1, x2 = at(a), at(b)
             moving = name in ("rise", "fall")
             o.append(f'<rect x="{x1 + 1:.1f}" y="{bar}" width="{x2 - x1 - 2:.1f}" height="26" rx="6" '
