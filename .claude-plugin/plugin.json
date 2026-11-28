@@ -1,0 +1,24 @@
+{
+  "name": "youtube-to-agent",
+  "version": "1.0.0",
+  "description": "Turn YouTube videos into an agent or a skill. Ingests a video, a playlist or a channel with yt-dlp, local Whisper and ffmpeg, distils a cited core, then builds and verifies a skill or an agent. No API key.",
+  "author": {
+    "name": "Jens Heitmann",
+    "url": "https://github.com/JensHeitmann"
+  },
+  "homepage": "https://github.com/JensHeitmann/youtube-to-agent",
+  "repository": "https://github.com/JensHeitmann/youtube-to-agent",
+  "license": "MIT",
+  "keywords": [
+    "youtube",
+    "agent",
+    "skill",
+    "transcript",
+    "whisper",
+    "yt-dlp",
+    "ffmpeg",
+    "claude-code",
+    "agent-skills",
+    "knowledge-distillation"
+  ]
+}

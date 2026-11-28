@@ -1,12 +1,23 @@
+# system and editors
 .DS_Store
+.idea/
+.vscode/
+
+# Python
 __pycache__/
 *.pyc
 .venv/
+
+# work folders the skill creates: transcripts and media never go in the repo
+yt2agent-work/
 work/
 corpus/
 *.mp4
 *.m4a
 *.webm
 *.wav
+
+# secrets
 .env
 .env.*
+cookies.txt
