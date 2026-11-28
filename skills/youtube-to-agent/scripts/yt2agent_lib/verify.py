@@ -37,7 +37,7 @@ INLINE_CODE = re.compile(r"`[^`\n]+`")
 # A video's title and channel are the uploader's words, never template text: a title may say
 # TODO, and may carry brackets of its own.
 VIDEO_LINK = re.compile(r"\[(?:[^\[\]\n]|\[[^\]\n]*\])*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)")
-SOURCE_ROW = re.compile(r"^\|\s*S\d+\s*\|[^\n]*youtube\.com/watch\?v=[^\n]*$", re.M)
+SOURCE_ROW = re.compile(r"^\|\s*S\d+\s*\|\s*\[[^\n]*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)\s*\|[^\n]*$", re.M)
 PROSE_SUFFIXES = {".md", ".markdown", ".txt"}
 HOME_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Z]:\\Users\\[^\\\s]+\\)")
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
@@ -82,6 +82,16 @@ def _blank(m) -> str:
     return " " * len(m.group(0))
 
 
+def _blank_title_and_channel(m) -> str:
+    """In a row of the generated sources table, the video and channel cells are the
+    uploader's words. Only those two are set aside; the rest of the row is still read."""
+    cells = m.group(0).split("|")
+    for i in (2, 3):
+        if i < len(cells) - 1:
+            cells[i] = " " * len(cells[i])
+    return "|".join(cells)
+
+
 def own_homes(*folders: Path) -> set[str]:
     """Home folders that belong to whoever is building: this user's (also when HOME has been
     pointed somewhere else, as sandboxes do) and the one the build or corpus sits under."""
@@ -122,7 +132,10 @@ def leftovers(path: Path, text: str) -> list[tuple[int, str]]:
     A video title is never template text."""
     shipped = template_text()
     found = {m.start(): m.group(0) for m in BRACES.finditer(text) if m.group(0) in shipped}
-    scan = VIDEO_LINK.sub(_blank, SOURCE_ROW.sub(_blank, text))   # rows first: they are told by their link
+    scan = text
+    if path.name == "SOURCES.md":   # rows first: they are told by their link
+        scan = SOURCE_ROW.sub(_blank_title_and_channel, scan)
+    scan = VIDEO_LINK.sub(_blank, scan)
     prose = path.suffix.lower() in PROSE_SUFFIXES
     if prose:
         scan = INLINE_CODE.sub(_blank, FENCE.sub(_blank, scan))

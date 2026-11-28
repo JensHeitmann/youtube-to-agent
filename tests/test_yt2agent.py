@@ -930,6 +930,16 @@ class Review(unittest.TestCase):
             "| S2 | [Talk](https://www.youtube.com/watch?v=vid00000002) | FIXME Studio |\n")
         rep = verify.check_build(str(build), str(self.cdir))
         self.assertFalse(any(i["check"] == "unfilled" for i in rep.items), rep.items)
+        # Only those two cells, and only in the sources table: a note to self anywhere else still fails.
+        row = "| S1 | [Talk](https://www.youtube.com/watch?v=vid00000001) | Test | TODO: date |\n"
+        (build / "references" / "SOURCES.md").write_text(row + "\nvid00000002\n")
+        self.assertTrue(any(i["check"] == "unfilled" for i in verify.check_build(str(build), str(self.cdir)).items))
+        (build / "references" / "SOURCES.md").write_text("vid00000001 vid00000002\n")
+        (build / "references" / "decisions.md").write_text(
+            "| S1 | https://www.youtube.com/watch?v=vid00000001 | TODO: write the decision rule |\n"
+            "| S1 | [Talk](https://www.youtube.com/watch?v=vid00000001) | TODO: write the rule |\n")
+        where = [i["where"] for i in verify.check_build(str(build), str(self.cdir)).items if i["check"] == "unfilled"]
+        self.assertEqual(where, ["references/decisions.md:1", "references/decisions.md:2"])
 
     def test_a_video_with_one_written_track_and_no_language_is_read_from_it(self):
         def german(tmp, vid, args):
