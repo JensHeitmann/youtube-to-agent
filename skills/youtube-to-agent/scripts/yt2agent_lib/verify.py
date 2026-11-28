@@ -1,0 +1,343 @@
+"""Check a finished build against the corpus it came from.
+
+The failures this catches are the ones that make a distilled agent or skill worthless:
+a quote the source never said, a citation that points nowhere, a transcript pasted in
+place of a method, a template nobody filled in.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from . import corpus
+from .captions import fmt_ts, parse_ts
+
+CITE = re.compile(r"\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]")
+ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]')
+ANY_QUOTE = re.compile(r'["“]([^"“”\n]{20,900})["”]')
+PLACEHOLDER = re.compile(r"\{\{[^}\n]*\}\}|\bTODO\b|\bTBD\b|\bFIXME\b|\[fill[^\]]*\]", re.I)
+HOME_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Z]:\\Users\\[^\\\s]+\\)")
+SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
+                    r"|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
+AGENT_SECTIONS = [("prime directive",), ("method", "diagnostic"), ("standard", "rubric", "quality bar"),
+                  ("hard rules",), ("quick start",)]
+COPY_RUN = 40      # words: the longest verbatim run a build may carry
+SHINGLE = 12
+QUOTE_MAX = 40     # words in one attributed quote
+NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
+
+
+class Report:
+    def __init__(self):
+        self.items: list[dict] = []
+
+    def add(self, level: str, check: str, message: str, where: str = ""):
+        self.items.append({"level": level, "check": check, "message": message, "where": where})
+
+    def fail(self, check, message, where=""):
+        self.add("fail", check, message, where)
+
+    def warn(self, check, message, where=""):
+        self.add("warn", check, message, where)
+
+    def ok(self, check, message):
+        self.add("ok", check, message)
+
+    @property
+    def failed(self) -> bool:
+        return any(i["level"] == "fail" for i in self.items)
+
+
+def frontmatter(text: str) -> dict:
+    """The small YAML subset skill and subagent files use: top-level `key: value`, with
+    folded or indented continuation lines."""
+    if not text.startswith("---"):
+        return {}
+    end = text.find("\n---", 3)
+    if end == -1:
+        return {}
+    out: dict[str, str] = {}
+    key = None
+    for line in text[3:end].splitlines():
+        m = re.match(r"^([A-Za-z][\w-]*):\s*(.*)$", line)
+        if m:
+            key = m.group(1)
+            value = m.group(2).strip()
+            out[key] = "" if value in (">", "|", ">-", "|-") else value.strip("\"'")
+        elif key and line.strip():
+            out[key] = (out[key] + " " + line.strip()).strip()
+    return out
+
+
+def _files(build: Path) -> list[Path]:
+    return sorted(p for p in build.rglob("*") if p.is_file() and p.suffix.lower() in TEXT_SUFFIXES
+                  and ".git" not in p.parts)
+
+
+def _contains(haystack: list[str], needle: list[str]) -> bool:
+    n = len(needle)
+    if not n:
+        return True
+    first = needle[0]
+    return any(haystack[i] == first and haystack[i:i + n] == needle for i in range(len(haystack) - n + 1))
+
+
+def _parts(quote: str) -> list[list[str]]:
+    """A quote may be cut with ... ; each piece has to be in the source."""
+    pieces = re.split(r"\.\.\.|…|\[\.\.\.\]", quote)
+    return [w for w in (corpus.norm_words(p) for p in pieces) if w]
+
+
+def check_build(build_dir: str, corpus_dir: str) -> Report:
+    build = Path(build_dir).expanduser()
+    root = Path(corpus_dir).expanduser()
+    rep = Report()
+    if not build.is_dir():
+        rep.fail("structure", f"{build} is not a folder")
+        return rep
+    manifest = corpus.load(root)
+    srcs = {s["key"]: s for s in corpus.ready(manifest)}
+    if not srcs:
+        rep.fail("corpus", f"no fetched sources in {root}")
+        return rep
+    words_by_key = {}
+    for key, src in srcs.items():
+        words = []
+        for seg in corpus.segments(root, src):
+            words += corpus.norm_words(seg["text"])
+        words_by_key[key] = words
+    files = _files(build)
+    texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in files}
+
+    # ---- structure
+    is_skill = (build / "SKILL.md").exists()
+    is_agent = (build / "AGENT.md").exists()
+    if not is_skill and not is_agent:
+        rep.fail("structure", "no SKILL.md or AGENT.md at the top of the build")
+    if is_skill:
+        _check_skill(build, texts[build / "SKILL.md"], rep)
+    if is_agent:
+        _check_agent(build, texts[build / "AGENT.md"], rep)
+    sources_file = next((p for p in files if p.name == "SOURCES.md"), None)
+    if not sources_file:
+        rep.fail("provenance", "no SOURCES.md: the build must say where its knowledge came from")
+    else:
+        missing = [k for k, s in srcs.items() if s["id"] not in texts[sources_file]]
+        if missing:
+            rep.fail("provenance", f"SOURCES.md does not list {', '.join(missing)} (each source needs its link)",
+                     sources_file.name)
+        else:
+            rep.ok("provenance", f"SOURCES.md lists all {len(srcs)} sources")
+
+    # ---- leftovers, private paths, secrets
+    clean = True
+    for path, text in texts.items():
+        rel = str(path.relative_to(build))
+        for m in PLACEHOLDER.finditer(text):
+            rep.fail("unfilled", f"template text left in place: {m.group(0)[:60]}", f"{rel}:{_line(text, m.start())}")
+            clean = False
+        for m in HOME_PATH.finditer(text):
+            rep.fail("portable", f"a path into someone's home folder: {m.group(0)}", f"{rel}:{_line(text, m.start())}")
+            clean = False
+        for m in SECRET.finditer(text):
+            rep.fail("secret", "something shaped like an API key or private key", f"{rel}:{_line(text, m.start())}")
+            clean = False
+    if clean:
+        rep.ok("clean", "no template leftovers, home-folder paths or secrets")
+
+    # ---- citations
+    cited: dict[str, int] = {}
+    bad = 0
+    for path, text in texts.items():
+        rel = str(path.relative_to(build))
+        for m in CITE.finditer(text):
+            key, stamp = m.group(1), m.group(2)
+            if key not in srcs:
+                rep.fail("citation", f"[{key} {stamp}] points at a source that is not in the corpus",
+                         f"{rel}:{_line(text, m.start())}")
+                bad += 1
+                continue
+            limit = (srcs[key].get("duration") or 0) + 5
+            if limit > 5 and parse_ts(stamp) > limit:
+                rep.fail("citation", f"[{key} {stamp}] is past the end of the video ({fmt_ts(limit - 5)})",
+                         f"{rel}:{_line(text, m.start())}")
+                bad += 1
+                continue
+            cited[key] = cited.get(key, 0) + 1
+    total = sum(cited.values())
+    if total == 0:
+        rep.fail("citation", "no citations at all: every principle, step and number needs a [S1 m:ss] tag in the "
+                             "core or the depth files")
+    elif not bad:
+        rep.ok("citation", f"{total} citations, all resolve")
+    for key in srcs:
+        if key not in cited and total:
+            rep.warn("citation", f"{key} is never cited: is it used, or should SOURCES.md list it as left out?")
+
+    # ---- quotes
+    checked = wrong = 0
+    for path, text in texts.items():
+        rel = str(path.relative_to(build))
+        spans = []
+        for m in ATTRIBUTED.finditer(text):
+            quote, key, stamp = m.group(1), m.group(2), m.group(3)
+            spans.append(m.span(1))
+            if key not in srcs:
+                continue
+            checked += 1
+            where = f"{rel}:{_line(text, m.start())}"
+            n_words = len(corpus.norm_words(quote))
+            if n_words > QUOTE_MAX:
+                rep.fail("quote", f"a {n_words}-word quote; keep quotes under {QUOTE_MAX} words and say the rest in "
+                                  "your own words", where)
+                wrong += 1
+            if "machine-translated" in " ".join(srcs[key].get("flags") or []):
+                rep.fail("quote", f"{key} is a machine translation, so its wording cannot be quoted: paraphrase", where)
+                wrong += 1
+                continue
+            parts = _parts(quote)
+            window = corpus.norm_words(corpus.paragraph_at(root, srcs[key], parse_ts(stamp)))
+            if all(_contains(window, p) for p in parts):
+                continue
+            wrong += 1
+            short = quote[:70] + ("..." if len(quote) > 70 else "")
+            if all(_contains(words_by_key[key], p) for p in parts):
+                hits = corpus.find(root, {"sources": [srcs[key]]}, " ".join(parts[0]))
+                at = hits[0]["time"] if hits else "another time"
+                rep.fail("quote", f'"{short}" is in {key} but at {at}, not {stamp}', where)
+            else:
+                other = [k for k, w in words_by_key.items() if k != key and all(_contains(w, p) for p in parts)]
+                if other:
+                    rep.fail("quote", f'"{short}" is said in {other[0]}, not {key}', where)
+                else:
+                    rep.fail("quote", f'"{short}" is not in the corpus word for word: fix the wording from the '
+                                      "transcript or drop the quote marks", where)
+        for m in ANY_QUOTE.finditer(text):
+            if any(a <= m.start(1) < b for a, b in spans):
+                continue
+            words = corpus.norm_words(m.group(1))
+            if len(words) >= 8 and any(_contains(w, words) for w in words_by_key.values()):
+                rep.warn("quote", f'"{m.group(1)[:60]}..." is the source\'s wording with no citation: add [S? m:ss]',
+                         f"{rel}:{_line(text, m.start())}")
+    if checked and not wrong:
+        rep.ok("quote", f"{checked} quotes match the transcripts word for word")
+    elif not checked:
+        rep.warn("quote", "no cited quotes found (fine for a pure method; a persona needs the person's own words)")
+
+    # ---- copied passages
+    shingle_owner: dict[int, str] = {}
+    for key, words in words_by_key.items():
+        for i in range(len(words) - SHINGLE + 1):
+            shingle_owner.setdefault(hash(tuple(words[i:i + SHINGLE])), key)
+    copied = False
+    for path, text in texts.items():
+        if path.suffix.lower() != ".md":
+            continue
+        rel = str(path.relative_to(build))
+        words = corpus.norm_words(text)
+        owners = [shingle_owner.get(hash(tuple(words[i:i + SHINGLE])))
+                  for i in range(max(0, len(words) - SHINGLE + 1))]
+        verbatim, i = 0, 0
+        while i < len(owners):
+            if not owners[i]:
+                i += 1
+                continue
+            j = i
+            while j < len(owners) and owners[j]:
+                j += 1
+            length = (j - i) + SHINGLE - 1
+            verbatim += length
+            if length >= COPY_RUN:
+                snippet = " ".join(words[i:i + 10])
+                rep.fail("copied", f"{length} words in a row lifted from {owners[i]} (\"{snippet} ...\"): distil it, "
+                                   "do not paste it", rel)
+                copied = True
+            i = j
+        if len(words) > 300 and verbatim / len(words) > 0.15:
+            rep.warn("copied", f"{verbatim / len(words):.0%} of this file is the sources' own wording", rel)
+    if not copied:
+        rep.ok("copied", f"no passage of {COPY_RUN}+ words is lifted from a transcript")
+    return rep
+
+
+def _check_skill(build: Path, text: str, rep: Report) -> None:
+    fm = frontmatter(text)
+    name, desc = fm.get("name", ""), fm.get("description", "")
+    good = True
+    if not name or not NAME.match(name) or len(name) > 64:
+        rep.fail("skill", f"frontmatter name {name!r} must be lowercase words joined by hyphens, 64 characters at most",
+                 "SKILL.md")
+        good = False
+    elif name != build.name:
+        rep.warn("skill", f"the folder is {build.name!r} but the skill is named {name!r}: they should match", "SKILL.md")
+    if not 40 <= len(desc) <= 1024:
+        rep.fail("skill", f"frontmatter description is {len(desc)} characters; it needs 40 to 1024, saying what the "
+                          "skill does and when to use it", "SKILL.md")
+        good = False
+    elif not re.search(r"\bwhen\b", desc, re.I):
+        rep.warn("skill", "the description never says when to use the skill, so it will not trigger", "SKILL.md")
+    lines = text.count("\n") + 1
+    if lines > 500:
+        rep.fail("skill", f"SKILL.md is {lines} lines; keep it under 500 and move depth into references/", "SKILL.md")
+        good = False
+    for m in re.finditer(r"\]\((?!https?://|#|mailto:)([^)\s]+)\)", text):
+        target = m.group(1).split("#")[0]
+        if target and not (build / target).exists():
+            rep.fail("skill", f"SKILL.md links to {target}, which does not exist", "SKILL.md")
+            good = False
+    for m in re.finditer(r"`((?:references|scripts|assets)/[\w./-]+)`", text):
+        if not (build / m.group(1)).exists():
+            rep.fail("skill", f"SKILL.md names {m.group(1)}, which does not exist", "SKILL.md")
+            good = False
+    if good:
+        rep.ok("skill", f"SKILL.md is valid ({lines} lines, description {len(desc)} characters)")
+
+
+def _check_agent(build: Path, text: str, rep: Report) -> None:
+    heads = [h.lower() for h in re.findall(r"^#{1,3}\s+(.+)$", text, re.M)]
+    good = True
+    for options in AGENT_SECTIONS:
+        if not any(opt in h for h in heads for opt in options):
+            rep.fail("agent", f"AGENT.md has no section for: {' / '.join(options)}", "AGENT.md")
+            good = False
+    lines = text.count("\n") + 1
+    if lines > 260:
+        rep.warn("agent", f"AGENT.md is {lines} lines; past about 200 it stops being something a model can hold. "
+                          "Move depth into knowledge/", "AGENT.md")
+    for m in re.finditer(r"`((?:knowledge|profile)/[\w./-]+|STANDARD\.md|EXAMPLE\.md|SOURCES\.md)`", text):
+        if not (build / m.group(1)).exists():
+            rep.fail("agent", f"AGENT.md names {m.group(1)}, which does not exist", "AGENT.md")
+            good = False
+    wrapper = build / "claude-subagent.md"
+    if wrapper.exists():
+        fm = frontmatter(wrapper.read_text(encoding="utf-8", errors="replace"))
+        if not NAME.match(fm.get("name", "")) or len(fm.get("description", "")) < 40:
+            rep.fail("agent", "claude-subagent.md needs a hyphenated name and a description of 40+ characters",
+                     "claude-subagent.md")
+            good = False
+    if not (build / "EXAMPLE.md").exists():
+        rep.warn("agent", "no EXAMPLE.md: an agent without a worked session is untested")
+    if good:
+        rep.ok("agent", f"AGENT.md has every required section ({lines} lines)")
+
+
+def _line(text: str, pos: int) -> int:
+    return text.count("\n", 0, pos) + 1
+
+
+def print_report(rep: Report, as_json: bool = False) -> int:
+    if as_json:
+        print(json.dumps({"ok": not rep.failed, "items": rep.items}, indent=2))
+        return 1 if rep.failed else 0
+    tags = {"fail": "FAIL", "warn": "warn", "ok": " ok "}
+    for level in ("fail", "warn", "ok"):
+        for item in rep.items:
+            if item["level"] == level:
+                where = f"  ({item['where']})" if item["where"] else ""
+                print(f"[{tags[level]}] {item['check']}: {item['message']}{where}")
+    fails = sum(1 for i in rep.items if i["level"] == "fail")
+    warns = sum(1 for i in rep.items if i["level"] == "warn")
+    print(f"\n{'FAILED' if fails else 'PASSED'}: {fails} failure(s), {warns} warning(s)")
+    return 1 if fails else 0
