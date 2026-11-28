@@ -64,6 +64,11 @@ is_our_skill() {  # a folder is only ever replaced or removed when it is this sk
   [ -f "$1/SKILL.md" ] && grep -q "^name: $SKILL\$" "$1/SKILL.md"
 }
 
+is_tool_home() {  # marked as ours, or set up by a version from before the marker file
+  [ -f "$1/.yt2agent-home" ] && return 0
+  [ -f "$1/venv/pyvenv.cfg" ] && grep -q '"whisper_backend"' "$1/config.json" 2>/dev/null
+}
+
 # ------------------------------------------------------------------ uninstall
 
 if [ "$uninstall" -eq 1 ]; then
@@ -84,7 +89,7 @@ if [ "$uninstall" -eq 1 ]; then
   if [ -d "$TOOL_HOME" ]; then
     # Only a folder this tool marked as its own is ever removed, and never a home or root folder.
     real_home="$(cd "$TOOL_HOME" && pwd -P)"
-    if [ ! -f "$TOOL_HOME/.yt2agent-home" ] || [ "$real_home" = "/" ] || [ "$real_home" = "$(cd "$HOME" && pwd -P)" ]; then
+    if ! is_tool_home "$TOOL_HOME" || [ "$real_home" = "/" ] || [ "$real_home" = "$(cd "$HOME" && pwd -P)" ]; then
       say "  left $TOOL_HOME alone: it is not marked as the yt2agent tool home"
     else
       size="$(du -sh "$TOOL_HOME" 2>/dev/null | cut -f1 || true)"
@@ -92,7 +97,7 @@ if [ "$uninstall" -eq 1 ]; then
       if [ "$assume_yes" -eq 1 ]; then
         answer="y"
       elif [ -r /dev/tty ] && [ -w /dev/tty ]; then
-        printf 'Remove the tool home %s (%s: yt-dlp, Whisper, the speech model)? [y/N] ' "$TOOL_HOME" "${size:-?}" > /dev/tty
+        printf 'Remove the tool home %s (%s: yt-dlp, Whisper and its speech model)? [y/N] ' "$TOOL_HOME" "${size:-?}" > /dev/tty
         read -r answer < /dev/tty || answer="n"
       fi
       case "$answer" in
@@ -123,7 +128,7 @@ if [ -n "$script_dir" ] && [ -f "$script_dir/skills/$SKILL/SKILL.md" ]; then
 else
   command -v git >/dev/null 2>&1 || die "git is required to download the repo. Install git, then run this again."
   src="$TOOL_HOME/src"
-  if [ -d "$TOOL_HOME" ] && [ ! -f "$TOOL_HOME/.yt2agent-home" ] && [ -n "$(ls -A "$TOOL_HOME" 2>/dev/null)" ]; then
+  if [ -d "$TOOL_HOME" ] && ! is_tool_home "$TOOL_HOME" && [ -n "$(ls -A "$TOOL_HOME" 2>/dev/null)" ]; then
     die "$TOOL_HOME already holds other files, so it will not be used as the tool home. Point YT2AGENT_HOME at an empty folder, or unset it."
   fi
   mkdir -p "$TOOL_HOME"

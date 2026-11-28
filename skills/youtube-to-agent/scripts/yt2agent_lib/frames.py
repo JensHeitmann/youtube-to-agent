@@ -85,18 +85,30 @@ def _download_video(folder: Path, url: str, height: int) -> Path:
             had = 0
         if had >= height:
             return existing[0]
-        for old in existing:   # kept from a smaller request: fetch it again at the size asked for now
-            old.unlink()
+    # A file kept from a smaller request is replaced only once the larger one has arrived,
+    # so a failed download never costs the copy that was already there.
+    target = media / "_new" if existing else media
+    if target != media:
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir()
     fmt = (f"bv*[height<={height}][ext=mp4]/bv*[height<={height}]/b[height<={height}]/bv*/b")
-    cmd = env.ytdlp_base() + ["-f", fmt, "-N", "8", "--no-playlist", "-o", str(media / "video.%(ext)s"), url]
+    cmd = env.ytdlp_base() + ["-f", fmt, "-N", "8", "--no-playlist", "-o", str(target / "video.%(ext)s"), url]
     try:
-        r = env.run(cmd, timeout=3600, env=env.tool_env())
-    except subprocess.TimeoutExpired:
-        raise env.ToolError("The video download ran past an hour. Try --height 360.")
-    found = [p for p in media.glob("video.*") if p.suffix not in (".part", ".ytdl")]
-    if r.returncode != 0 or not found:
-        status, hint = classify_error(r.stderr)
-        raise env.ToolError(f"Could not download the video ({status}): {hint}")
+        try:
+            r = env.run(cmd, timeout=3600, env=env.tool_env())
+        except subprocess.TimeoutExpired:
+            raise env.ToolError("The video download ran past an hour. Try --height 360.")
+        found = [p for p in target.glob("video.*") if p.suffix not in (".part", ".ytdl")]
+        if r.returncode != 0 or not found:
+            status, hint = classify_error(r.stderr)
+            raise env.ToolError(f"Could not download the video ({status}): {hint}")
+        if target != media:
+            for old in existing:
+                old.unlink()
+            found = [Path(shutil.move(str(p), str(media / p.name))) for p in found]
+    finally:
+        if target != media:
+            shutil.rmtree(target, ignore_errors=True)
     asked.write_text(str(height))
     return found[0]
 

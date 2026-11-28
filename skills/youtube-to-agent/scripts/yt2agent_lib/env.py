@@ -3,7 +3,10 @@
 Layout of the tool home (default ~/.yt2agent, override with YT2AGENT_HOME):
 
     venv/         a private Python environment (yt-dlp, the Whisper backend, optional extras)
-    bin/          links to bundled binaries (ffmpeg when the system has none)
+    bin/          bundled binaries (ffmpeg when the system has none, uv when setup fetched it)
+    models/       the Whisper speech model, downloaded the first time a video has no captions
+    python/       the Python that uv fetched for the environment, when it had to
+    cache/        uv's download cache
     config.json   what setup chose (Whisper backend and model, impersonation support)
 
 Nothing here needs an API key, and nothing is installed system-wide.
@@ -22,7 +25,7 @@ from pathlib import Path
 from . import __version__
 
 WINDOWS = os.name == "nt"
-UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh"
+UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh"   # what a user would run by hand
 VENV_PYTHON = "3.12"
 DEFAULT_MODELS = {
     "mlx": "mlx-community/whisper-large-v3-turbo",
@@ -115,6 +118,19 @@ def tool_env() -> dict:
     env = dict(os.environ)
     extra = [str(home() / "bin"), str(venv_bin("x").parent)]
     env["PATH"] = os.pathsep.join(extra + [env.get("PATH", "")])
+    # The speech model is over a gigabyte. It goes in the tool home, not in a cache folder
+    # elsewhere, so removing the tool home removes it.
+    env["HF_HOME"] = str(home() / "models")
+    return env
+
+
+def uv_env() -> dict:
+    """Environment for uv: the Python it fetches and the packages it downloads stay in the
+    tool home too."""
+    env = tool_env()
+    env["UV_PYTHON_INSTALL_DIR"] = str(home() / "python")
+    env["UV_CACHE_DIR"] = str(home() / "cache" / "uv")
+    env["PIP_CACHE_DIR"] = str(home() / "cache" / "pip")   # for the fallback without uv
     return env
 
 
@@ -183,11 +199,29 @@ def _find_uv() -> str | None:
     found = shutil.which("uv")
     if found:
         return found
-    for cand in ("~/.local/bin/uv", "~/.cargo/bin/uv"):
-        p = Path(cand).expanduser()
+    for p in (Path("~/.local/bin/uv").expanduser(), Path("~/.cargo/bin/uv").expanduser(), managed_bin("uv")):
         if p.exists():
             return str(p)
     return None
+
+
+def _bootstrap_uv() -> str | None:
+    """Fetch uv into the tool home. Installed this way it touches nothing else: no shell
+    profile is edited and nothing lands in the user's own bin folder."""
+    env = dict(os.environ, UV_UNMANAGED_INSTALL=str(home() / "bin"), UV_NO_MODIFY_PATH="1")
+    code = subprocess.call(["sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env,
+                           stdin=subprocess.DEVNULL)
+    return _find_uv() if code == 0 else None
+
+
+def _is_tool_home(root: Path) -> bool:
+    """A folder set up by a version from before the marker file: it holds our own config
+    and our environment."""
+    try:
+        cfg = json.loads((root / "config.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(cfg, dict) and "whisper_backend" in cfg and (root / "venv" / "pyvenv.cfg").is_file()
 
 
 def _stream(cmd: list[str], env: dict | None = None) -> int:
@@ -202,7 +236,7 @@ def _pip(uv: str | None, packages: list[str], extra: list[str] | None = None) ->
         cmd = [uv, "pip", "install", "--python", str(venv_python())] + extra + packages
     else:
         cmd = [str(venv_python()), "-m", "pip", "install", "--disable-pip-version-check"] + extra + packages
-    return _stream(cmd) == 0
+    return _stream(cmd, env=uv_env()) == 0
 
 
 def _venv_imports(module: str) -> bool:
@@ -224,7 +258,7 @@ def setup(whisper: str = "auto", with_earshot: bool = False, bootstrap_uv: bool 
           update: bool = False) -> int:
     """Create the tool home and install everything the pipeline needs."""
     root = home()
-    if root.is_dir() and not (root / HOME_MARKER).exists() and any(root.iterdir()):
+    if root.is_dir() and not (root / HOME_MARKER).exists() and any(root.iterdir()) and not _is_tool_home(root):
         raise ToolError(f"{root} already holds other files, so it will not be used as the tool home. "
                         "Point YT2AGENT_HOME at an empty folder, or unset it to use ~/.yt2agent.")
     root.mkdir(parents=True, exist_ok=True)
@@ -235,14 +269,13 @@ def setup(whisper: str = "auto", with_earshot: bool = False, bootstrap_uv: bool 
 
     uv = _find_uv()
     if not uv and bootstrap_uv:
-        _say("Installing uv (a Python package manager) into your user folder ...")
-        if subprocess.call(["sh", "-c", UV_INSTALL], stdin=subprocess.DEVNULL) == 0:
-            uv = _find_uv()
+        _say(f"Installing uv (a Python package manager) into {root / 'bin'} ...")
+        uv = _bootstrap_uv()
 
     # 1. the private Python environment
     if not venv_python().exists() or update:
         if uv:
-            code = _stream([uv, "venv", "--python", VENV_PYTHON, "--allow-existing", str(venv_dir())])
+            code = _stream([uv, "venv", "--python", VENV_PYTHON, "--allow-existing", str(venv_dir())], env=uv_env())
         elif (3, 9) <= sys.version_info[:2] <= (3, 13):
             code = _stream([sys.executable, "-m", "venv", str(venv_dir())])
         else:

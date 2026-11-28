@@ -62,8 +62,29 @@ def _ytdlp(args: list[str], timeout: int = 900) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(args, 124, "", "ERROR: timed out")
 
 
+# The languages Whisper can be told to expect. Anything else is left for it to detect.
+WHISPER_LANGS = set("""en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th
+ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af
+oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue""".split())
+
+
+def _spoken(info: dict, tmp: Path, vid: str) -> str:
+    """The language the video is spoken in: the one its original automatic track is in, or
+    the one YouTube lists for it. Empty when neither says."""
+    for path in sorted(tmp.glob(f"{vid}.*-orig.*")):
+        return path.name[len(vid) + 1:].split("-orig.")[0].lower()
+    return (info.get("language") or "").lower()
+
+
+def _whisper_lang(spoken: str, asked: str | None) -> str:
+    """Whisper writes down what is said, so it is told the language spoken, never the
+    caption language asked for. An unknown code is left out and Whisper listens for it."""
+    code = (spoken or asked or "").split("-")[0]
+    code = {"iw": "he", "in": "id", "fil": "tl"}.get(code, code)
+    return code if code in WHISPER_LANGS else ""
+
+
 def _pick_caption(tmp: Path, vid: str, lang: str, info: dict) -> tuple[Path | None, str]:
-    manual = info.get("subtitles") or {}
     original = (info.get("language") or "").lower()
 
     def file_for(key: str) -> Path | None:
@@ -73,17 +94,27 @@ def _pick_caption(tmp: Path, vid: str, lang: str, info: dict) -> tuple[Path | No
                 return p
         return None
 
-    if lang in manual and file_for(lang):
-        return file_for(lang), "captions-manual"
-    for key in manual:
-        if key.lower().startswith(lang + "-") and file_for(key):
+    for key in _written_tracks(info, lang):
+        if file_for(key):
             return file_for(key), "captions-manual"
-    if file_for(f"{lang}-orig"):
-        return file_for(f"{lang}-orig"), "captions-auto"
-    if file_for(lang):
-        translated = original and not original.startswith(lang)
-        return file_for(lang), "captions-auto-translated" if translated else "captions-auto"
+    base = lang.split("-")[0]
+    for key in dict.fromkeys((f"{lang}-orig", f"{base}-orig")):
+        if file_for(key):
+            return file_for(key), "captions-auto"
+    for key in dict.fromkeys((lang, base)):
+        if file_for(key):
+            translated = original and not original.startswith(base)
+            return file_for(key), "captions-auto-translated" if translated else "captions-auto"
     return None, ""
+
+
+def _written_tracks(info: dict, lang: str) -> list[str]:
+    """Caption tracks the creator wrote in this language, the exact one first, then the
+    plain language, then regional ones such as en-GB."""
+    base = lang.split("-")[0]
+    keys = [k for k in (info.get("subtitles") or {})
+            if k.lower() in (lang, base) or k.lower().startswith(base + "-")]
+    return sorted(keys, key=lambda k: (k.lower() != lang, k.lower() != base, k))
 
 
 def _download_captions(tmp: Path, url: str, langs: str, with_info: bool) -> subprocess.CompletedProcess:
@@ -116,7 +147,7 @@ def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> t
     runner = Path(__file__).with_name("whisper_run.py")
     cmd = [str(env.venv_python()), str(runner), str(audio), str(out), "--backend", backend, "--model", model,
            "--ffmpeg", env.need_ffmpeg()]
-    if lang and lang != "auto":
+    if lang:
         cmd += ["--language", lang]
     budget = int((meta.get("duration") or 1800) * 3 + 1200)
     try:
@@ -130,8 +161,10 @@ def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> t
     return data.get("segments", []), f"whisper:{backend}:{model.rsplit('/', 1)[-1]}"
 
 
-def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str = "en", whisper: str = "auto",
-                model: str | None = None, force: bool = False) -> dict:
+def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str | None = None,
+                whisper: str = "auto", model: str | None = None, force: bool = False) -> dict:
+    """lang=None reads the video in the language it is spoken in. A language passed in asks
+    for captions in that language, and a machine translation is flagged as one."""
     if not sources.VIDEO_ID.match(vid or ""):
         raise env.ToolError(f"{vid!r} is not a YouTube video id")
     key = corpus.key_for(manifest, vid)
@@ -148,7 +181,10 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
     try:
-        langs = f"{lang}-orig,{lang}"
+        # With no language asked for, one request brings the original automatic track,
+        # whatever language that is. A track the creator wrote is fetched after, once
+        # the video's details say it exists.
+        langs = f"{lang}-orig,{lang}" if lang else ".*-orig"
         if whisper == "always":
             r = _ytdlp(["--skip-download", "--no-playlist", "--write-info-json", "-o", str(tmp / "%(id)s.%(ext)s"), url])
         else:
@@ -183,16 +219,19 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
 
         segments: list[dict] = []
         source = ""
+        spoken = _spoken(info, tmp, vid)
+        want = (lang or spoken or "en").lower()
         if whisper != "always":
-            path, source = _pick_caption(tmp, vid, lang, info)
+            path, source = _pick_caption(tmp, vid, want, info)
             if source != "captions-manual":
-                # A track the creator wrote beats an automatic one, also when it sits under a
-                # regional key such as en-GB that the first request did not ask for.
-                regional = [k for k in (info.get("subtitles") or {}) if k.lower().startswith(lang + "-")]
-                if regional:
-                    again = _download_captions(tmp, url, regional[0], with_info=False)
+                # A track the creator wrote beats an automatic one. It may not be on disk yet:
+                # the first request did not ask for it when no language was given, or it sits
+                # under a regional key such as en-GB.
+                written = _written_tracks(info, want)
+                if written:
+                    again = _download_captions(tmp, url, written[0], with_info=False)
                     captions_limited = captions_limited or classify_error(again.stderr)[0] == "rate_limited"
-                    path, source = _pick_caption(tmp, vid, lang, info)
+                    path, source = _pick_caption(tmp, vid, want, info)
             captions_limited = captions_limited and not path
             if path:
                 try:
@@ -215,7 +254,7 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
             minutes = (meta.get("duration") or 0) / 60
             _say(f"      {key}: {why}, so transcribing {minutes:.0f} min of audio locally with Whisper ...")
             try:
-                segments, source = _whisper(tmp, url, meta, lang, model)
+                segments, source = _whisper(tmp, url, meta, _whisper_lang(spoken, lang), model)
             except env.ToolError as exc:
                 entry.update(status="no_transcript", error=str(exc))
                 return entry
@@ -236,7 +275,8 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
 
         (folder / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
         (folder / "transcript.json").write_text(json.dumps(
-            {"key": key, "id": vid, "source": source, "language": info.get("language") or lang, "words": words,
+            {"key": key, "id": vid, "source": source,
+             "language": (want if source.startswith("captions") else spoken) or "unknown", "words": words,
              "segments": segments}, ensure_ascii=False) + "\n")
         (folder / "transcript.md").write_text(captions.render_markdown(meta, segments, key, source))
         entry.update(status="ok", words=words, transcript_source=source)
@@ -292,7 +332,7 @@ def resolve(inputs: list[str], playlist: bool, cap: int | None, list_opts: dict)
     return videos, excluded, notes
 
 
-def run(inputs: list[str], out: str, lang: str = "en", whisper: str = "auto", model: str | None = None,
+def run(inputs: list[str], out: str, lang: str | None = None, whisper: str = "auto", model: str | None = None,
         force: bool = False, playlist: bool = False, cap: int | None = None, pause: float = 2.0,
         list_opts: dict | None = None) -> int:
     corpus_dir = Path(out).expanduser()

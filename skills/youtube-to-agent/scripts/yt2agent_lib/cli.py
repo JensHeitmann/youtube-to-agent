@@ -67,7 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("fetch", help="fetch transcripts and metadata into a corpus folder")
     p.add_argument("inputs", nargs="+", help="video links or ids, playlist or channel links, or a text file of links")
     p.add_argument("--out", required=True, help="the corpus folder to create or add to")
-    p.add_argument("--lang", default="en", help="caption language (default: en)")
+    p.add_argument("--lang", help="caption language, for example en (default: the language the video is spoken "
+                                  "in; a machine translation is flagged and cannot be quoted)")
     p.add_argument("--whisper", default="auto", choices=["auto", "always", "never"],
                    help="auto: only when there are no captions (default). always: skip captions. never: captions only")
     p.add_argument("--model", help="Whisper model override: a short name such as base or large-v3 with "
@@ -184,9 +185,11 @@ def cmd_listen(args) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     start = parse_ts(args.at)
     clip = folder / f"clip_{int(start)}_{int(args.seconds)}.wav"
+    fetched = False
     try:
         audio = next((p for p in folder.glob("audio.*") if p.suffix not in (".part", ".ytdl")), None)
         if not audio:
+            fetched = True
             r = env.run(env.ytdlp_base() + ["-f", "ba[ext=m4a]/ba/b", "-N", "8", "--no-playlist", "-o",
                                            str(folder / "audio.%(ext)s"), src["url"]], timeout=3600, env=env.tool_env())
             audio = next((p for p in folder.glob("audio.*") if p.suffix not in (".part", ".ytdl")), None)
@@ -200,8 +203,13 @@ def cmd_listen(args) -> int:
             raise env.ToolError("ffmpeg could not cut the clip:\n" + cut.stderr[-300:])
         return subprocess.call([earshot, args.mode, str(clip)], env=env.tool_env())
     finally:
-        import shutil
-        shutil.rmtree(folder, ignore_errors=True)
+        # Only what this call made goes. A video kept with `frames --keep-media` lives in
+        # the same folder and stays.
+        for path in [clip] + (list(folder.glob("audio.*")) if fetched else []):
+            if path.exists():
+                path.unlink()
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
 
 
 DASH_ID = re.compile(r"^-[A-Za-z0-9_-]{10}$")
@@ -222,12 +230,34 @@ def _protect_ids(argv: list[str], ap: argparse.ArgumentParser) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
     args = ap.parse_args(_protect_ids(list(sys.argv[1:] if argv is None else argv), ap))
-    if getattr(args, "cmd", "") == "frames" and args.source.startswith(WATCH):
+    if getattr(args, "cmd", "") in ("frames", "listen") and args.source.startswith(WATCH):
         args.source = args.source[len(WATCH):]
     if not args.cmd:
         ap.print_help()
         return 0
     try:
+        # What the user typed is read before anything is downloaded, so a slip costs a
+        # second and one line, not a download and a traceback.
+        for flag in ("match", "exclude"):
+            if getattr(args, flag, None):
+                try:
+                    re.compile(getattr(args, flag))
+                except re.error as exc:
+                    raise env.ToolError(f"--{flag} is not a valid regular expression: {exc}")
+        if args.cmd == "find" and args.regex:
+            try:
+                re.compile(args.phrase)
+            except re.error as exc:
+                raise env.ToolError(f"that is not a valid regular expression: {exc}")
+        if args.cmd in ("frames", "listen"):
+            from .captions import parse_ts
+            raw = args.at if isinstance(args.at, list) else [args.at]
+            for part in ",".join(str(r) for r in raw if r).split(","):
+                if part.strip():
+                    try:
+                        parse_ts(part)
+                    except ValueError:
+                        raise env.ToolError(f"--at {part.strip()!r} is not a time. Write 4:12, 1:02:30 or 90.")
         if args.cmd == "setup":
             return env.setup(whisper=args.whisper, with_earshot=args.with_earshot, bootstrap_uv=args.bootstrap_uv,
                              update=args.update)
@@ -267,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except KeyError as exc:
         print(f"yt2agent {args.cmd}: {exc.args[0] if exc.args else exc}", file=sys.stderr)
+        return 1
+    except (ValueError, re.error) as exc:
+        print(f"yt2agent {args.cmd}: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("\nStopped. Rerun the same command to pick up where it left off.", file=sys.stderr)

@@ -12,6 +12,7 @@ from pathlib import Path
 from . import corpus, env
 from .captions import fmt_ts
 from .verify import AGENT_KEYS, NAME, SKILL_KEYS, frontmatter
+from .verify import exact_file as _exact
 
 TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "templates"
 CODE_SUFFIXES = {".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd"}
@@ -76,6 +77,10 @@ def scaffold(kind: str, name: str, corpus_dir: str, out: str, title: str | None 
     src = TEMPLATES / kind
     if not src.is_dir():
         raise env.ToolError(f"templates are missing at {src}; reinstall the skill")
+    # Checked before anything is written: a mistyped --core must not leave half a build behind.
+    core_path = Path(core).expanduser() if core else Path(corpus_dir).expanduser().parent / "CORE.md"
+    if core and not core_path.is_file():
+        raise env.ToolError(f"no core file at {core_path}")
     shutil.copytree(src, dest, dirs_exist_ok=True)
     tokens = {
         "{{NAME}}": name,
@@ -91,9 +96,6 @@ def scaffold(kind: str, name: str, corpus_dir: str, out: str, title: str | None 
             for token, value in tokens.items():
                 text = text.replace(token, value)
             path.write_text(text, encoding="utf-8")
-    core_path = Path(core).expanduser() if core else Path(corpus_dir).expanduser().parent / "CORE.md"
-    if core and not core_path.is_file():
-        raise env.ToolError(f"no core file at {core_path}")
     if core_path.is_file():
         core_dest = dest / ("references/core.md" if kind == "skill" else "knowledge/CORE.md")
         core_dest.parent.mkdir(parents=True, exist_ok=True)
@@ -170,17 +172,6 @@ def subagent_header(wrapper_text: str, name: str) -> tuple[str, str]:
     return header, ", ".join(tools)
 
 
-def _exact(build: Path, name: str) -> Path | None:
-    """The file with this name at the top of the build, spelled exactly. On a file system
-    that ignores case, `skill.md` would otherwise pass for `SKILL.md`."""
-    matches = [p for p in build.iterdir() if p.name.lower() == name.lower()]
-    if not matches:
-        return None
-    if len(matches) > 1 or matches[0].name != name or matches[0].is_symlink() or not matches[0].is_file():
-        raise env.ToolError(f"the build must hold exactly one plain file named {name}, spelled that way")
-    return matches[0]
-
-
 def _swap_in(stage: Path, dest: Path) -> None:
     """Put a fully written folder in place in one move, so a failure never leaves half an install."""
     if dest.exists():
@@ -215,10 +206,10 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
     if odd:
         raise env.ToolError("a build carries text files and images only, and no links. Remove: "
                             + ", ".join(odd[:6]))
-    left = [rel(p) for p, text in texts.items() if "{{" in text]
+    left = [rel(p) for p, text in texts.items() if verify.leftovers(p, text)]
     if left:
-        raise env.ToolError("this build still has unfilled {{...}} template text in: " + ", ".join(left)
-                            + ". Finish it and run check before installing.")
+        raise env.ToolError("this build still has unfilled template text ({{...}} or a note to self) in: "
+                            + ", ".join(left) + ". Finish it and run check before installing.")
     loaders = [rel(p) for p, text in texts.items() if verify.RUNS_ON_LOAD.search(text)]
     if loaders:
         raise env.ToolError("these files contain a command written as !`...`, which would run when the skill "

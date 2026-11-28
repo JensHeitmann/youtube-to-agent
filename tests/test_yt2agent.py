@@ -340,7 +340,7 @@ class Check(unittest.TestCase):
 
     def test_leftovers_paths_and_secrets_fail(self):
         build = write_skill(self.root / "leftovers", (
-            "Step {{fill this in}} [S1 0:08] [S2 0:04]\n\nSee /Users/someone/notes.md\n\n"
+            f"Step {{{{fill this in}}}} [S1 0:08] [S2 0:04]\n\nSee {Path.home()}/notes.md\n\n"
             "key sk-abcdefghijklmnopqrstuvwxyz123456\n"))
         self.assertTrue(self.fails(build, "unfilled"))
         self.assertTrue(self.fails(build, "portable"))
@@ -729,15 +729,22 @@ class Review(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, "", "")
         return fake
 
-    def fetch_one(self, on_captions):
+    def fetch_one(self, on_captions, **kw):
         from yt2agent_lib import fetch
         keep = (fetch._ytdlp, fetch._whisper, fetch._say)
+        self.whisper_langs = []
+
+        def fake_whisper(tmp, url, meta, lang, model):
+            self.whisper_langs.append(lang)
+            return [{"start": 0.0, "end": 2.0, "text": "transcribed on this machine"}], "whisper:test"
+
         fetch._ytdlp = self.fake_ytdlp(on_captions)
-        fetch._whisper = lambda *a, **k: ([{"start": 0.0, "end": 2.0, "text": "transcribed on this machine"}], "whisper:test")
+        fetch._whisper = fake_whisper
         fetch._say = lambda m: None
         try:
-            cdir = self.root / "c3"
-            entry = fetch.fetch_video(cdir, corpus.load(cdir), "abcdefghijk", "https://youtu.be/abcdefghijk")
+            self.n += 1
+            cdir = self.root / f"c3-{self.n}"
+            entry = fetch.fetch_video(cdir, corpus.load(cdir), "abcdefghijk", "https://youtu.be/abcdefghijk", **kw)
         finally:
             fetch._ytdlp, fetch._whisper, fetch._say = keep
         return entry, cdir
@@ -844,6 +851,243 @@ class Review(unittest.TestCase):
         for parser in [a for a in ap._actions if hasattr(a, "choices") and isinstance(a.choices, dict)][0].choices.values():
             for option in parser._option_string_actions:
                 self.assertEqual(cli._protect_ids([option], ap), [option])
+
+    # ---- second review: check reads everything install ships
+
+    def test_a_transcript_under_any_file_name_fails(self):
+        build = write_skill(self.root / "hidden-paste", "A rule. [S1 0:08] [S2 0:04]")
+        (build / "references" / "transcript.txt").write_text(" ".join(TALK[:60]) + "\n")
+        (build / "references" / "notes.html").write_text('<p>"nobody ever said this sentence here" [S1 0:08]</p>\n')
+        (build / "references" / "extra").write_text("See [S9 0:10].\n")
+        rep = verify.check_build(str(build), str(self.cdir))
+        fails = [(i["check"], i["where"]) for i in rep.items if i["level"] == "fail"]
+        self.assertIn(("copied", "references/transcript.txt"), fails)
+        self.assertTrue(any(c == "quote" and "notes.html" in w for c, w in fails), fails)
+        self.assertTrue(any(c == "citation" and w.startswith("references/extra") for c, w in fails), fails)
+
+    def test_a_tag_of_any_length_or_with_no_time_is_read(self):
+        for bad in ("[S99 0:10, 0:20, 0:30, 0:40, 0:50]", "[S1]", "[S1 see the part about subject lines later on]"):
+            rep = self.check(f"A rule. {bad} And a good one. [S1 0:30] [S2 0:30]")
+            self.assertTrue(any(i["check"] == "citation" and i["level"] == "fail" for i in rep.items), bad)
+
+    def test_the_main_file_must_be_spelled_exactly(self):
+        build = write_skill(self.root / "lower-case", "A rule. [S1 0:08] [S2 0:04]")
+        (build / "SKILL.md").rename(build / "skill.md")
+        rep = verify.check_build(str(build), str(self.cdir))
+        self.assertTrue(any(i["check"] == "structure" and "spelled" in i["message"] for i in rep.items), rep.items)
+
+    def test_a_script_named_like_an_image_is_refused(self):
+        from yt2agent_lib import env
+        build = write_skill(self.root / "fake-image", "A rule. [S1 0:08] [S2 0:04]")
+        (build / "references" / "helper.png").write_text("#!/bin/sh\necho hello\n")
+        rep = verify.check_build(str(build), str(self.cdir))
+        self.assertTrue(any(i["check"] == "safety" and "helper.png" in i["where"] for i in rep.items), rep.items)
+        with self.assertRaises(env.ToolError):
+            scaffold.install(str(build), scope="project", project_dir=str(self.root / "project"))
+        (build / "references" / "helper.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
+        rep = verify.check_build(str(build), str(self.cdir))
+        self.assertFalse(any(i["check"] == "safety" for i in rep.items), "a real image is fine")
+
+    def test_ordinary_words_and_code_are_not_template_leftovers(self):
+        tick = "`"
+        body = ("Build the Todo app first. [S1 0:08] [S2 0:04]\n\n"
+                "Bind it with " + tick + "{{ user.name }}" + tick + " in the template.\n\n"
+                "```html\n<li>{{ item.title }}</li>  <!-- TODO in the video too -->\n```\n")
+        build = write_skill(self.root / "code-skill", body)
+        (build / "references" / "SOURCES.md").write_text(
+            "| S1 | [Build a TODO App](https://www.youtube.com/watch?v=vid00000001) |\n\nvid00000002\n")
+        rep = verify.check_build(str(build), str(self.cdir))
+        self.assertFalse(any(i["check"] == "unfilled" for i in rep.items), rep.items)
+        self.assertEqual(scaffold.install(str(build), scope="project", project_dir=str(self.root / "project")), 0)
+        for left in ("Now {{ write this part }}.", "TODO: finish the steps.", "[fill in the number]"):
+            rep = self.check(f"{left} [S1 0:08] [S2 0:04]")
+            self.assertTrue(any(i["check"] == "unfilled" and i["level"] == "fail" for i in rep.items), left)
+
+    def test_only_the_builders_own_home_path_fails(self):
+        rep = self.check("Presets live in /home/alex/.config/blender/. [S1 0:08] [S2 0:04]")
+        self.assertTrue(any(i["check"] == "portable" and i["level"] == "warn" for i in rep.items))
+        self.assertFalse(any(i["check"] == "portable" and i["level"] == "fail" for i in rep.items))
+
+    def test_marks_that_change_a_word_are_kept(self):
+        self.assertNotEqual(corpus.norm_words("काला काला"), corpus.norm_words("किला केला"))
+        self.assertEqual(corpus.norm_words("café"), corpus.norm_words("café"))
+        self.assertEqual(corpus.norm_words("使用Python编程"), ["使", "用", "python", "编", "程"])
+        folder = self.cdir / "sources" / "S1-vid00000001"
+        (folder / "transcript.json").write_text(json.dumps({"segments": [
+            {"start": 0.0, "end": 9.0, "text": "使用Python编程 और काला काला"}]}))
+        self.assertFalse(self.said(self.check('"Python" [S1 0:00]\n\n[S2 0:30]'), "fail", "not in the corpus"))
+        self.assertTrue(self.said(self.check('"किला केला" [S1 0:00]\n\n[S2 0:30]'), "fail", "not in the corpus"))
+
+    # ---- second review: the corpus
+
+    def lessons(self, order):
+        """Four lessons and the 'full course' cut from them, fetched in the order given."""
+        cdir = self.root / f"course-{'-'.join(order)}"
+        manifest = corpus.load(cdir)
+        parts = {name: [f"{name}word{i}" for i in range(400)] for name in ("a", "b", "c", "d")}
+        parts["full"] = parts["a"] + parts["b"] + parts["c"] + parts["d"]
+        for n, name in enumerate(order, 1):
+            folder = cdir / "sources" / f"S{n}-vid{n:08d}"
+            folder.mkdir(parents=True)
+            (folder / "transcript.json").write_text(json.dumps({"segments": [
+                {"start": 0.0, "end": 60.0, "text": " ".join(parts[name])}]}))
+            manifest["sources"].append({"key": f"S{n}", "id": f"vid{n:08d}", "status": "ok", "flags": [],
+                                        "dir": f"sources/S{n}-vid{n:08d}", "duration": 60})
+        corpus.mark_duplicates(cdir, manifest)
+        return {order[i]: s["flags"] for i, s in enumerate(manifest["sources"])}
+
+    def test_a_compilation_of_lessons_already_fetched_is_flagged(self):
+        flags = self.lessons(["a", "b", "c", "d", "full"])
+        self.assertEqual(flags["full"], ["mostly repeats S1, S2, S3, S4"])
+        self.assertEqual([flags[k] for k in "abcd"], [[], [], [], []])
+        flags = self.lessons(["full", "a", "b"])
+        self.assertEqual(flags["full"], [])
+        self.assertEqual(flags["a"], ["mostly repeats S1"])
+
+    def test_a_video_is_read_in_the_language_it_is_spoken_in(self):
+        asked = []
+
+        def one(text):
+            return json.dumps({"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": text}]}]})
+
+        def spanish(tmp, vid, args):
+            langs = args[args.index("--sub-langs") + 1]
+            asked.append(langs)
+            (tmp / f"{vid}.info.json").write_text(json.dumps(
+                {"id": vid, "title": "T", "duration": 60, "language": "es",
+                 "automatic_captions": {"es-orig": [{}], "en": [{}]}}))
+            if "orig" in langs and not langs.startswith("en"):
+                (tmp / f"{vid}.es-orig.json3").write_text(one("hola a todos y bienvenidos"))
+            if langs.endswith("en"):
+                (tmp / f"{vid}.en.json3").write_text(one("hello everyone and welcome"))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        entry, cdir = self.fetch_one(spanish)
+        self.assertEqual(asked, [".*-orig"])
+        self.assertEqual(entry["transcript_source"], "captions-auto")
+        self.assertEqual(entry["flags"], [])
+        self.assertIn("hola a todos", (cdir / entry["dir"] / "transcript.md").read_text())
+        entry, cdir = self.fetch_one(spanish, lang="en")
+        self.assertEqual(entry["transcript_source"], "captions-auto-translated")
+        self.assertTrue(any("machine-translated" in f for f in entry["flags"]))
+
+    def test_whisper_is_told_the_language_spoken_not_the_one_asked_for(self):
+        def no_captions(tmp, vid, args):
+            (tmp / f"{vid}.info.json").write_text(json.dumps({"id": vid, "title": "T", "duration": 60, "language": "es"}))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        self.fetch_one(no_captions, lang="en")
+        self.fetch_one(no_captions)
+        self.assertEqual(self.whisper_langs, ["es"])
+        from yt2agent_lib import fetch
+        self.assertEqual(fetch._whisper_lang("", None), "", "an unknown language is left for Whisper to detect")
+        self.assertEqual(fetch._whisper_lang("pt-BR", None), "pt")
+        self.assertEqual(fetch._whisper_lang("xx-klingon", "en"), "")
+
+    # ---- second review: frames, listen, scaffold, setup, command line
+
+    def test_a_failed_larger_download_keeps_the_video_already_there(self):
+        from yt2agent_lib import env
+        ok = [True]
+
+        def fake_run(cmd, timeout=None, env=None, **kw):
+            if ok[0]:
+                Path(next(a for a in cmd if a.endswith("video.%(ext)s")).replace("%(ext)s", "mp4")).write_bytes(b"x")
+            return subprocess.CompletedProcess(cmd, 0 if ok[0] else 1, "", "" if ok[0] else "ERROR: network is down")
+
+        keep = (env.run, env.ytdlp_base)
+        env.run, env.ytdlp_base = fake_run, lambda: ["yt-dlp"]
+        try:
+            folder = self.root / "media-keep"
+            small = frames._download_video(folder, "u", 360)
+            ok[0] = False
+            with self.assertRaises(env.ToolError):
+                frames._download_video(folder, "u", 1080)
+            self.assertTrue(small.exists(), "the smaller copy survives a failed upgrade")
+            self.assertEqual(frames._download_video(folder, "u", 360), small)
+            self.assertEqual(sorted(p.name for p in (folder / "_media").iterdir()), ["asked-height", "video.mp4"])
+        finally:
+            env.run, env.ytdlp_base = keep
+
+    def test_listen_leaves_a_kept_video_alone(self):
+        from yt2agent_lib import cli, env
+        media = self.cdir / "sources" / "S1-vid00000001" / "_media"
+        media.mkdir()
+        (media / "video.mp4").write_bytes(b"kept")
+
+        def fake_run(cmd, timeout=None, env=None, **kw):
+            if cmd[0] == "yt-dlp":
+                (media / "audio.m4a").write_bytes(b"a")
+            else:
+                Path(cmd[-1]).write_bytes(b"clip")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        keep = (env.run, env.ytdlp_base, env.find_tool, env.need_ffmpeg, cli.subprocess.call)
+        env.run, env.ytdlp_base, env.find_tool, env.need_ffmpeg = fake_run, lambda: ["yt-dlp"], lambda n: n, lambda: "ffmpeg"
+        cli.subprocess.call = lambda *a, **k: 0
+        try:
+            self.assertEqual(cli.main(["listen", "S1", "--corpus", str(self.cdir), "--at", "0:10"]), 0)
+        finally:
+            env.run, env.ytdlp_base, env.find_tool, env.need_ffmpeg, cli.subprocess.call = keep
+        self.assertEqual([p.name for p in media.iterdir()], ["video.mp4"])
+
+    def test_a_mistyped_core_leaves_no_half_made_build(self):
+        from yt2agent_lib import env
+        (self.root / "CORE.md").write_text("# Core\n\nThe idea. [S1 0:08]\n")
+        with self.assertRaises(env.ToolError):
+            scaffold.scaffold("skill", "demo", str(self.cdir), str(self.root / "build"), core=str(self.root / "CORE.mdx"))
+        self.assertFalse((self.root / "build" / "demo").exists())
+        self.assertEqual(scaffold.scaffold("skill", "demo", str(self.cdir), str(self.root / "build"),
+                                           core=str(self.root / "CORE.md")), 0)
+
+    def test_everything_setup_downloads_stays_in_the_tool_home(self):
+        from yt2agent_lib import env
+        old = os.environ.get("YT2AGENT_HOME")
+        os.environ["YT2AGENT_HOME"] = str(self.root / "tool-home")
+        try:
+            inside = [env.tool_env()["HF_HOME"]] + [env.uv_env()[k] for k in
+                                                    ("UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR", "PIP_CACHE_DIR")]
+        finally:
+            if old is None:
+                del os.environ["YT2AGENT_HOME"]
+            else:
+                os.environ["YT2AGENT_HOME"] = old
+        for path in inside:
+            self.assertTrue(path.startswith(str(self.root / "tool-home") + os.sep), path)
+
+    def test_a_tool_home_from_before_the_marker_is_recognised(self):
+        from yt2agent_lib import env
+        legacy = self.root / "legacy"
+        (legacy / "venv").mkdir(parents=True)
+        (legacy / "venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        (legacy / "config.json").write_text(json.dumps({"whisper_backend": "mlx"}))
+        self.assertTrue(env._is_tool_home(legacy))
+        project = self.root / "some-project"
+        (project / "venv").mkdir(parents=True)
+        (project / "venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        (project / "config.json").write_text("{}")
+        self.assertFalse(env._is_tool_home(project))
+
+    def test_a_slip_on_the_command_line_is_one_line_not_a_traceback(self):
+        import contextlib
+        import io
+        from yt2agent_lib import cli, env
+        keep = env.find_tool
+        env.find_tool = lambda name: name
+        try:
+            for argv, expect in (
+                    (["find", "x(", "--regex", "--corpus", str(self.cdir)], "regular expression"),
+                    (["list", "https://www.youtube.com/@x", "--match", "("], "--match"),
+                    (["frames", "S1", "--corpus", str(self.cdir), "--at", "4;12"], "is not a time"),
+                    (["listen", "S1", "--corpus", str(self.cdir), "--at", "soon"], "is not a time"),
+                    (["listen", "--corpus", str(self.cdir), "--", "-pCf3DjsEBg"], "no source '-pCf3DjsEBg'")):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(cli.main(argv), 1, argv)
+                self.assertIn(expect, err.getvalue(), argv)
+                self.assertEqual(len(err.getvalue().strip().splitlines()), 1, err.getvalue())
+        finally:
+            env.find_tool = keep
 
 
 class Repo(unittest.TestCase):

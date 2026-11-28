@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -30,15 +31,45 @@ probably always never every any each both again back down over off through befor
 pretty quite""".split())
 
 
+def _tokens(text: str) -> list[str]:
+    if text.isascii():
+        return WORD.findall(text)
+    # Outside ASCII a letter can carry marks that are characters of their own (the vowel
+    # signs of Hindi, a combining accent). Dropping them would turn different words into
+    # the same one, so they stay part of the word.
+    out: list[str] = []
+    run: list[str] = []
+    for ch in unicodedata.normalize("NFC", text):
+        if ch.isalnum() or ch == "'" or unicodedata.category(ch)[0] == "M":
+            run.append(ch)
+        elif run:
+            out.append("".join(run))
+            run = []
+    if run:
+        out.append("".join(run))
+    return out
+
+
 def norm_words(text: str) -> list[str]:
     """Words for matching: lower case, punctuation gone. Chinese, Japanese and Korean text
-    has no spaces, so there each character counts as a word."""
+    has no spaces, so there each character counts as a word, while a Latin word written
+    in the middle of it (使用Python编程) stays one word."""
     out: list[str] = []
-    for token in WORD.findall(text.lower().replace("’", "'")):
-        if NO_SPACES.search(token):
-            out.extend(ch for ch in token if ch != "'")
-        else:
+    for token in _tokens(text.lower().replace("’", "'")):
+        if not NO_SPACES.search(token):
             out.append(token)
+            continue
+        run = ""
+        for ch in token:
+            if NO_SPACES.match(ch):
+                if run.strip("'"):
+                    out.append(run)
+                run = ""
+                out.append(ch)
+            else:
+                run += ch
+        if run.strip("'"):
+            out.append(run)
     return out
 
 
@@ -225,9 +256,11 @@ def shingles(words: list[str], n: int = 8) -> set[int]:
 
 
 def mark_duplicates(corpus_dir, manifest: dict, threshold: float = 0.8) -> None:
-    """Flag a source whose transcript is mostly contained in an earlier one
-    (a re-upload, or a 'full course' cut from parts already in the corpus)."""
-    seen: list[tuple[str, set[int]]] = []
+    """Flag a source whose transcript is mostly contained in the ones before it: a re-upload,
+    or a 'full course' cut from parts already in the corpus. It is measured against all the
+    earlier sources together, because a compilation of four lessons shares only a quarter
+    with any one of them. Which copy to keep is the reader's call."""
+    owner: dict[int, str] = {}   # each run of words, and the first source that said it
     for src in ready(manifest):
         words = []
         for seg in segments(corpus_dir, src):
@@ -235,12 +268,13 @@ def mark_duplicates(corpus_dir, manifest: dict, threshold: float = 0.8) -> None:
         sh = shingles(words)
         flags = [f for f in (src.get("flags") or []) if not f.startswith("mostly repeats")]
         if len(sh) > 50:
-            for other_key, other in seen:
-                if len(sh & other) / len(sh) >= threshold:
-                    flags.append(f"mostly repeats {other_key}")
-                    break
+            shared = Counter(owner[h] for h in sh if h in owner)
+            if sum(shared.values()) / len(sh) >= threshold:
+                big = [k for k, n in shared.items() if n / len(sh) >= 0.1] or [shared.most_common(1)[0][0]]
+                flags.append("mostly repeats " + ", ".join(sorted(big, key=lambda k: int(k[1:]))))
         src["flags"] = flags
-        seen.append((src["key"], sh))
+        for h in sh:
+            owner.setdefault(h, src["key"])
 
 
 def paragraph_at(corpus_dir, src: dict, seconds: float, window: float = 100.0) -> str:

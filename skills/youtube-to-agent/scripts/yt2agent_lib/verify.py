@@ -10,14 +10,15 @@ import json
 import re
 from pathlib import Path
 
-from . import corpus
+from . import corpus, env
 from .captions import fmt_ts, parse_ts
 
 # Anything shaped like a tag is collected, then its time is checked. A tag the pattern
-# quietly skipped would be a tag nobody checked.
-CITE = re.compile(r"\[(S\d+)\s+([^\]\n]{1,24})\]")
+# quietly skipped would be a tag nobody checked, so there is no length limit and a bare
+# [S1] counts too.
+CITE = re.compile(r"\[(S\d+)(?:\s+([^\]\n]*))?\]")
 STAMP = re.compile(r"\d{1,3}(?::\d{2}){1,2}")
-ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+([^\]\n]{1,24})\]')
+ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+([^\]\n]+)\]')
 TAG_FIRST = re.compile(r'\[(S\d+)\s+(\d{1,3}(?::\d{2}){1,2})\][\s:*_]{0,4}["“]([^"“”\n]{12,900})["”]')
 ANY_QUOTE = re.compile(r'["“]([^"“”\n]{20,900})["”]')
 # Third-person forms only: "he says", never the instruction "say".
@@ -26,7 +27,13 @@ SPOKEN = re.compile(r'\b(says|said|calls it|called it|puts it|tells (?:us|you)|t
                     r'([^"“”\n]{8,400})["”]', re.I)
 USER_SAYS = re.compile(r"\b(user|users|you|someone|they|people|person|reader|client|customer)\s+"
                        r"(?:\w+\s+){0,2}(says?|said|asks?|asked|types?|typed|writes?|wrote)\b", re.I)
-PLACEHOLDER = re.compile(r"\{\{[^}\n]*\}\}|\bTODO\b|\bTBD\b|\bFIXME\b|\[fill[^\]]*\]", re.I)
+# Template text nobody replaced. Upper case only for the note words: "Todo" is an ordinary word.
+BRACES = re.compile(r"\{\{[^}\n]*\}\}")
+NOTE = re.compile(r"\bTODO\b|\bTBD\b|\bFIXME\b|\[[Ff]ill[^\]\n]*\]")
+FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.M | re.S)
+INLINE_CODE = re.compile(r"`[^`\n]+`")
+VIDEO_LINK = re.compile(r"\[[^\]\n]*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)")
+PROSE_SUFFIXES = {".md", ".markdown", ".txt"}
 HOME_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Z]:\\Users\\[^\\\s]+\\)")
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
                     r"|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)")
@@ -48,6 +55,42 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 MAX_TEXT_BYTES = 5_000_000
 
 
+def is_image(data: bytes) -> bool:
+    """A real PNG, JPEG, GIF or WebP, told by its first bytes and not by its name."""
+    return (data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff")
+            or data[:6] in (b"GIF87a", b"GIF89a") or (data[:4] == b"RIFF" and data[8:12] == b"WEBP"))
+
+
+def exact_file(build: Path, name: str) -> Path | None:
+    """The file with this name at the top of the build, spelled exactly. On a file system
+    that ignores case, `skill.md` would otherwise pass for `SKILL.md`."""
+    matches = [p for p in build.iterdir() if p.name.lower() == name.lower()]
+    if not matches:
+        return None
+    if len(matches) > 1 or matches[0].name != name or matches[0].is_symlink() or not matches[0].is_file():
+        raise env.ToolError(f"the build must hold exactly one plain file named {name}, spelled that way "
+                            f"(found: {', '.join(sorted(m.name for m in matches))})")
+    return matches[0]
+
+
+def _blank(m) -> str:
+    return " " * len(m.group(0))
+
+
+def leftovers(path: Path, text: str) -> list[tuple[int, str]]:
+    """Template text nobody replaced, as (position, text). In a prose file, anything inside a
+    code span or a fenced block is left alone: `{{ user.name }}` is ordinary template syntax
+    in half the languages a coding tutorial teaches. A video title is never template text."""
+    scan = VIDEO_LINK.sub(_blank, text)
+    prose = path.suffix.lower() in PROSE_SUFFIXES
+    if prose:
+        scan = INLINE_CODE.sub(_blank, FENCE.sub(_blank, scan))
+    found = [(m.start(), m.group(0)) for m in NOTE.finditer(scan)]
+    if prose:
+        found += [(m.start(), m.group(0)) for m in BRACES.finditer(scan)]
+    return sorted(found)
+
+
 def read_build(build: Path) -> tuple[dict[Path, str], list[str]]:
     """Every file in a build as text, plus the files that are neither text nor an image.
     Nothing is skipped quietly: a file that cannot be read as text is reported, so the
@@ -63,9 +106,15 @@ def read_build(build: Path) -> tuple[dict[Path, str], list[str]]:
             continue
         if not path.is_file():
             continue
-        if path.suffix.lower() in IMAGE_SUFFIXES:
-            continue
         data = path.read_bytes()
+        named_image = path.suffix.lower() in IMAGE_SUFFIXES
+        if is_image(data):
+            if not named_image:
+                odd.append(f"{rel.as_posix()} (an image under a name that is not an image's)")
+            continue
+        if named_image:
+            odd.append(f"{rel.as_posix()} (named like an image, but it is not one)")
+            continue
         if b"\0" in data or len(data) > MAX_TEXT_BYTES:
             odd.append(rel.as_posix())
             continue
@@ -76,7 +125,6 @@ def read_build(build: Path) -> tuple[dict[Path, str], list[str]]:
 def runs_on_load(build: Path) -> list[str]:
     texts, _ = read_build(build)
     return [p.relative_to(build).as_posix() for p, text in texts.items() if RUNS_ON_LOAD.search(text)]
-TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
 
 
 class Report:
@@ -120,11 +168,6 @@ def frontmatter(text: str) -> dict:
         elif key and line.strip():
             out[key] = (out[key] + " " + line.strip()).strip()
     return out
-
-
-def _files(build: Path) -> list[Path]:
-    return sorted(p for p in build.rglob("*") if p.is_file() and p.suffix.lower() in TEXT_SUFFIXES
-                  and ".git" not in p.parts)
 
 
 def _contains(haystack: list[str], needle: list[str]) -> bool:
@@ -184,19 +227,24 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
         for seg in corpus.segments(root, src):
             words += corpus.norm_words(seg["text"])
         words_by_key[key] = words
-    files = _files(build)
-    texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in files}
+    # Every file install would copy is read here, whatever it is called. A check that looked
+    # only at some suffixes would pass a transcript saved as .txt.
+    texts, odd = read_build(build)
 
     # ---- structure
-    is_skill = (build / "SKILL.md").exists()
-    is_agent = (build / "AGENT.md").exists()
-    if not is_skill and not is_agent:
+    try:
+        skill_file = exact_file(build, "SKILL.md")
+        agent_file = exact_file(build, "AGENT.md")
+    except env.ToolError as exc:
+        rep.fail("structure", str(exc))
+        return rep
+    if not skill_file and not agent_file:
         rep.fail("structure", "no SKILL.md or AGENT.md at the top of the build")
-    if is_skill:
-        _check_skill(build, texts[build / "SKILL.md"], rep)
-    if is_agent:
-        _check_agent(build, texts[build / "AGENT.md"], rep)
-    sources_file = next((p for p in files if p.name == "SOURCES.md"), None)
+    if skill_file:
+        _check_skill(build, texts.get(skill_file, ""), rep)
+    if agent_file:
+        _check_agent(build, texts.get(agent_file, ""), rep)
+    sources_file = next((p for p in texts if p.name == "SOURCES.md"), None)
     if not sources_file:
         rep.fail("provenance", "no SOURCES.md: the build must say where its knowledge came from")
     else:
@@ -210,22 +258,29 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
     # ---- leftovers, private paths, secrets
     clean = True
     example_pending = 0
+    own_home = str(Path.home()).rstrip("/\\")
     for path, text in texts.items():
         rel = str(path.relative_to(build))
-        for m in PLACEHOLDER.finditer(text):
+        for pos, left in leftovers(path, text):
             if draft and path.name.lower() == "example.md":
                 example_pending += 1
                 continue
-            rep.fail("unfilled", f"template text left in place: {m.group(0)[:60]}", f"{rel}:{_line(text, m.start())}")
+            rep.fail("unfilled", f"template text left in place: {left[:60]} (code from the video goes in "
+                                 "backticks)", f"{rel}:{_line(text, pos)}")
             clean = False
         for m in HOME_PATH.finditer(text):
-            rep.fail("portable", f"a path into someone's home folder: {m.group(0)}", f"{rel}:{_line(text, m.start())}")
-            clean = False
+            where = f"{rel}:{_line(text, m.start())}"
+            if m.group(0).rstrip("/\\") == own_home:
+                rep.fail("portable", f"a path into your own home folder: {m.group(0)}", where)
+                clean = False
+            else:
+                # A tutorial may show /home/alex/.config/...; only the builder's own path is a leak.
+                rep.warn("portable", f"a path into a home folder ({m.group(0)}). Fine if the video shows it; "
+                                     "write ~ if it should work for any user", where)
         for m in SECRET.finditer(text):
             rep.fail("secret", "something shaped like an API key or private key", f"{rel}:{_line(text, m.start())}")
             clean = False
-    every, odd = read_build(build)
-    for path, text in every.items():
+    for path, text in texts.items():
         if RUNS_ON_LOAD.search(text):
             rep.fail("safety", "a command written as !`...` would run when the skill loads. A build never "
                                "carries one: write the command as plain text for the user to run",
@@ -254,14 +309,14 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
     for path, text in texts.items():
         rel = str(path.relative_to(build))
         for m in CITE.finditer(text):
-            key, stamp = m.group(1), m.group(2).strip()
+            key, stamp = m.group(1), (m.group(2) or "").strip()
             if key not in srcs:
-                rep.fail("citation", f"[{key} {stamp}] points at a source that is not in the corpus",
+                rep.fail("citation", f"{m.group(0)[:60]} points at a source that is not in the corpus",
                          f"{rel}:{_line(text, m.start())}")
                 bad += 1
                 continue
             if _bad_time(stamp):
-                rep.fail("citation", f"[{key} {stamp}] is not a time check can read. Write one moment per tag, "
+                rep.fail("citation", f"{m.group(0)[:60]} is not a time check can read. Write one moment per tag, "
                                      f"as [{key} m:ss] or [{key} h:mm:ss]", f"{rel}:{_line(text, m.start())}")
                 bad += 1
                 continue
@@ -366,8 +421,6 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
             shingle_owner.setdefault(hash(tuple(words[i:i + SHINGLE])), key)
     copied = False
     for path, text in texts.items():
-        if path.suffix.lower() != ".md":
-            continue
         rel = str(path.relative_to(build))
         words = corpus.norm_words(text)
         owners = [shingle_owner.get(hash(tuple(words[i:i + SHINGLE])))
