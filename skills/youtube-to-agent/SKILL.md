@@ -1,6 +1,6 @@
 ---
 name: youtube-to-agent
-description: Turn YouTube videos into an agent or a skill. Ingests one video, several, a playlist or a whole channel (captions first, local Whisper when there are none, frames for screen tutorials), distils a cited core of what the sources teach, asks whether to build a skill or an agent, builds it from a template, and checks every quote and citation against the transcripts. Use when the user shares YouTube links and says "turn this into a skill", "make an agent from these videos", "build me an expert from this channel", "ingest / study / distil / extract this video", "learn this from these tutorials", or wants reusable instructions built from video. Runs locally with no API key.
+description: Turn YouTube videos into an agent or a skill. Ingests one video, several, a playlist or a whole channel (captions first, local Whisper when there are none, frames for screen tutorials), distils a cited core of what the sources teach, asks whether to build a skill or an agent, builds it from a template, and checks every tagged quote and every citation against the transcripts. Use when the user shares YouTube links and says "turn this into a skill", "make an agent from these videos", "build me an expert from this channel", "ingest / study / distil / extract this video", "learn this from these tutorials", or wants reusable instructions built from video. Runs locally with no API key.
 ---
 
 # YouTube to Agent
@@ -66,9 +66,10 @@ yt2agent fetch <id or url> <id or url> ... --out yt2agent-work/<slug>/corpus
 ```
 
 - Captions are tried first. A video with no captions is transcribed on this machine with Whisper, which is slower: say so before it starts so the wait is not a surprise.
+- Each video is read in the language it is spoken in, so a Spanish video gives a Spanish transcript. Read it as it is and write the build in the user's language; quotes stay in the original. `--lang en` asks for YouTube's translation instead, which is flagged and cannot be quoted.
 - The run can stop and resume. A finished source is skipped on the next run.
 - On a rate limit the tool waits and retries twice, then stops with the videos it never reached still listed on the map. Do not loop on it. Rerun the same command later, or see `references/troubleshooting.md`. When only captions are throttled, the tool transcribes that video locally by itself and flags it.
-- Read the "Check" lines it prints. "little speech" often means a music stream or a silent screen recording. "mostly repeats S3" means a compilation of videos you already have: drop it. "machine-translated" means paraphrase only, never quote.
+- Read the "Check" lines it prints. "little speech" often means a music stream or a silent screen recording. "mostly repeats S1, S2" means this source overlaps the ones named (a re-upload, or a compilation and its parts): keep one copy and leave the other out. "machine-translated" means paraphrase only, never quote.
 - Open `corpus/SOURCE-MAP.md` and compare each title with what the transcript actually covers. Titles oversell.
 - The map shows each video's licence. If the user plans to publish or share the build, tell them which sources are not marked for reuse.
 
@@ -157,7 +158,7 @@ Read `references/skill-anatomy.md` or `references/agent-anatomy.md` first, then 
 yt2agent check yt2agent-work/<slug>/build/<name> --corpus yt2agent-work/<slug>/corpus --draft
 ```
 
-It fails a build for a quote that is not in the transcript, a citation that points nowhere, a passage of 40 or more words lifted from a source, a template line left unfilled, a missing section, or a private path. Fix the content until it says PASSED. Never pass it by deleting citations.
+It fails a build for a quote that is not in the transcript, a citation that points nowhere, a passage of 40 or more words lifted from a source, a template line left unfilled, a missing section, or a path into your own home folder. It reads every file in the build, whatever its name. Code the video shows, such as `{{ user.name }}`, goes in backticks or a fenced block so it is not taken for template text. Fix the content until it says PASSED. Never pass it by deleting citations.
 
 `--draft` excuses one thing: the example file, which is written from the cold test in the next step. `check` proves quotes are real and tags point at a real minute. It cannot tell whether that minute supports the claim beside it. That is what Step 10 is for.
 

@@ -25,13 +25,13 @@ yt2agent-work/<job>/corpus/
 
 Each video gets a short key: `S1`, `S2`, and so on. Everything later points back with that key and a minute.
 
-**Captions first.** Most videos have them, and reading captions takes a second or two per video. The tool prefers captions a person wrote, then the automatic track in the video's original language. It avoids the translated tracks, because YouTube's "English" track on a dubbed video can be a translation of a translation.
+**Captions first.** Most videos have them, and reading captions takes a second or two per video. The tool reads a video in the language it is spoken in: captions a person wrote in that language first, then the automatic track in that language. A Spanish video gives a Spanish transcript, and your agent reads it and writes the build in your language. It avoids the translated tracks, because YouTube's "English" track on a dubbed video can be a translation of a translation. If you ask for one with `--lang en`, the source is flagged as a machine translation and its wording cannot be quoted.
 
 **Whisper when there are none.** A video with no captions is transcribed on your machine: `mlx-whisper` on Apple Silicon, `faster-whisper` everywhere else. It is slower, so the agent says so before it starts.
 
 **Frames when the screen matters.** For a screen tutorial the words are half the lesson. The tool makes a contact sheet of the whole video, then full-size stills at the moments the speaker points at the screen ("as you can see", "set this to"), and at any timestamps the agent picked while reading. When a number is both spoken and visible, the visible one wins: captions mishear numbers.
 
-The tool flags sources that need a second look: almost no speech, a machine translation, a compilation that repeats videos you already have.
+The tool flags sources that need a second look: almost no speech, a machine translation, a video that mostly repeats ones already fetched (a re-upload, or a "full course" cut from its own lessons).
 
 ### 3. Notes
 
@@ -84,7 +84,9 @@ my-skill/                       my-agent/
 - a citation that points at a source or a time that does not exist
 - no citations at all
 - a passage of 40 or more words lifted from a transcript
-- template text left unfilled, a missing section, a private file path, anything shaped like a secret
+- template text left unfilled, a missing section, a path into your own home folder, anything shaped like a secret
+
+It reads every file the build carries, whatever the file is called, so a transcript saved under another name is caught too.
 
 **The cold test** hands the finished file, and nothing else, to a fresh agent with a realistic task. Where it stalls or guesses, the build has a gap, and the build gets fixed. It is also asked one thing the sources never covered, and has to say so.
 
@@ -104,4 +106,4 @@ my-skill/                       my-agent/
 
 **Slow on purpose.** The tool pauses between requests, caps a channel at 10 videos unless you raise it, and stops on a rate limit; rerunning picks up where it left off.
 
-**One folder.** yt-dlp, the Python environment and the speech model live in `~/.yt2agent`. Removing that folder removes them.
+**One folder.** yt-dlp, the Python environment, the speech model and, when setup had to fetch it, uv all live in `~/.yt2agent`. Removing that folder removes them. Setup edits no shell profile.

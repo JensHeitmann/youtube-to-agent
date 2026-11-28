@@ -121,7 +121,7 @@ More, with the sources that work best for each: [docs/recipes.md](docs/recipes.m
 A model that has read ten transcripts will happily write a rule none of them contains. This repo is built around stopping that.
 
 - **Every claim has an address.** `[S2 4:12]` means source 2, four minutes twelve. Follow it and you are at the moment it was said.
-- **Quotes are checked word for word.** `yt2agent check` compares every quote with the transcript and fails the build on a mismatch, a wrong minute or a wrong video.
+- **Quotes are checked word for word.** `yt2agent check` compares every tagged quote with the transcript near its minute and fails the build on a mismatch, a wrong minute or a wrong video.
 - **Nothing is copied wholesale.** A passage of 40 or more words lifted from a transcript fails the check. Transcripts stay on your machine; builds carry tags and links.
 - **It keeps the sources' system.** Their steps, their order, their numbers. The agent's own suggestions go in a separate, labelled section.
 - **It says how big the corpus is.** Three videos are three videos. Each build names whose point of view it is, what they sell, and what was left out.
@@ -134,7 +134,7 @@ This is the check on the animation example in this repo:
 $ yt2agent check examples/animation-reviewer --corpus yt2agent-work/animation-reviewer/corpus
 [ ok ] agent: AGENT.md has every required section (126 lines)
 [ ok ] provenance: SOURCES.md lists all 2 sources
-[ ok ] clean: no template leftovers, home-folder paths or secrets
+[ ok ] clean: no template leftovers, paths into your own home folder or secrets
 [ ok ] citation: 216 citations, each pointing at a real source and a time inside its video
 [ ok ] quote: 15 quotes match the transcripts word for word
 [ ok ] copied: no passage of 40+ words is lifted from a transcript
@@ -170,7 +170,7 @@ The skill drives a small tool, `yt2agent`. You can run it yourself too.
 
 ## What gets installed
 
-Everything lives in one folder, `~/.yt2agent`. Delete the folder and it is gone.
+Everything lives in one folder, `~/.yt2agent`: the tools, the speech model, and uv when setup had to fetch it. Delete the folder and it is gone.
 
 | Tool | Used for | Notes |
 |---|---|---|
@@ -181,7 +181,7 @@ Everything lives in one folder, `~/.yt2agent`. Delete the folder and it is gone.
 | [uv](https://github.com/astral-sh/uv) | Creates the private Python environment | Only if it is missing |
 | [Earshot](https://github.com/Leonxlnx/earshot) | Describing what audio sounds like | Optional: `--with-earshot` |
 
-No hosted model is involved. Captions, local Whisper and frames read by your own agent cover the job, so nothing is uploaded and there is no key to manage. Expect about 1.2 GB on Apple Silicon once the speech model is in.
+No hosted model is involved. Captions, local Whisper and frames read by your own agent cover the job, so nothing is uploaded and there is no key to manage. Expect about 3 GB on Apple Silicon: 1.4 GB of tools, and a 1.5 GB speech model that downloads the first time a video has no captions.
 
 ## Works with
 

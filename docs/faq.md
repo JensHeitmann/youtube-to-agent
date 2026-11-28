@@ -14,7 +14,7 @@ Fetching captions takes about ten seconds per video, most of it deliberate pause
 
 ### How much disk space?
 
-About 1.2 GB on Apple Silicon once a speech model has been downloaded, less on other machines with the default model. It all sits in `~/.yt2agent`. Work folders are small: transcripts are text, and downloaded video is deleted after frames are pulled.
+About 3 GB on Apple Silicon: 1.4 GB of tools, and a 1.5 GB speech model that downloads the first time a video has no captions. Other machines use a smaller default model. If your videos all have captions, install with `--whisper none` to skip the speech tools and the model. It all sits in `~/.yt2agent`. Work folders are small: transcripts are text, and downloaded video is deleted after frames are pulled.
 
 ### Which agents does it work with?
 
@@ -48,7 +48,7 @@ Because the answer depends on what the videos turned out to teach. A procedure m
 
 ### Can I trust what it builds?
 
-More than a summary, and you can check it. Every claim carries a tag like `[S2 4:12]` that points at a video and a minute. `check` verifies every quote against the transcript. Each build says how many videos it came from and what was left out. It is still a model's reading of someone's videos: for anything that matters, follow the tags.
+More than a summary, and you can check it. Every claim carries a tag like `[S2 4:12]` that points at a video and a minute. `check` verifies every tagged quote against the transcript near that minute. Each build says how many videos it came from and what was left out. It is still a model's reading of someone's videos: for anything that matters, follow the tags.
 
 ### Does it copy the videos?
 

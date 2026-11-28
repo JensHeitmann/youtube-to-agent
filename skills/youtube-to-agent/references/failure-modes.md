@@ -20,8 +20,8 @@ How these builds go wrong, and the guard for each. Every row comes from a real b
 | "It glances over too much": bullet points with no connecting logic | Notes reduced to fragments, then written up | Notes keep the reasoning: the claim and why. The method keeps the order |
 | The visual half of a tutorial missing | Transcript only, for a screen recording | Run the frames pass. Grade values shown or said |
 | A video's title promised content the video did not have | Trusting metadata | Compare each title with its transcript. Read the low-speech flag |
-| A "full course" video doubled the weight of its parts | A compilation of videos already in the corpus | `fetch` flags "mostly repeats": drop it |
-| Dubbed-audio captions read as the original | The plain English track was a back-translation | `fetch` prefers the original-language track and flags machine translations |
+| A "full course" video doubled the weight of its parts | A compilation of videos already in the corpus | `fetch` flags "mostly repeats" and names the sources it overlaps: keep one copy |
+| Dubbed-audio captions read as the original | The plain English track was a back-translation | `fetch` reads each video in the language it is spoken in, and flags a machine translation when one is asked for |
 
 ## The build changed the source's system
 

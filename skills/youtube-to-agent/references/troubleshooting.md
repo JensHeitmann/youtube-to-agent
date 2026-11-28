@@ -15,9 +15,9 @@ Start with `yt2agent doctor`. It names what is missing and the command that fixe
 | "no captions and Whisper is not set up" | Setup was skipped | `yt2agent setup` |
 | "Whisper was switched off at setup" | Setup was run with `--whisper none`, and a plain `setup` keeps that choice | `yt2agent setup --whisper faster`, or `--whisper mlx` on Apple Silicon |
 | A refresh with `--force` failed | The network or YouTube failed during the second fetch | The transcript from the first fetch is kept. Rerun later |
-| A transcript in the wrong language | The video's language is not English | `--lang es` (or the right code). A machine-translated track is flagged: paraphrase, never quote |
+| A transcript in a language you did not expect | Each video is read in the language it is spoken in | That is the transcript to quote from. To read it through YouTube's translation, add `--lang en` (or another code): the source is then flagged as machine-translated, so paraphrase, never quote |
 | "little speech" flag | Music, a silent screen recording, or a livestream waiting room | Open the transcript. If there is no lesson in it, drop the source |
-| "mostly repeats S3" flag | A compilation or re-upload of videos already fetched | Drop it, or keep it and drop the parts |
+| "mostly repeats S1, S2" flag | This source overlaps the ones named: a re-upload, or a compilation and its parts | Keep one copy: the compilation or the parts, not both. The flag lands on whichever was fetched later |
 | A channel listing mixes Shorts and long videos | A bare channel link | `list` and `fetch` read the Videos tab by default. Use `--tab shorts` or `--tab streams` for the others |
 | A link with `&list=` fetched one video | A video link that also names a playlist | Add `--playlist` to take the whole list |
 
@@ -47,9 +47,9 @@ Start with `yt2agent doctor`. It names what is missing and the command that fixe
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| "Python 3.x is outside the 3.9 to 3.13 range" | The system Python is too new or too old for the speech packages, and uv is not installed | `yt2agent setup --bootstrap-uv`. uv fetches a matching Python into the tool home without touching the system one |
+| "Python 3.x is outside the 3.9 to 3.13 range" | The system Python is too new or too old for the speech packages, and uv is not installed | `yt2agent setup --bootstrap-uv`. It puts uv and a matching Python into the tool home without touching the system one or your shell profile |
 | ffmpeg is "not found" after setup | The bundled binary could not be linked | Install it directly: `brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Debian or Ubuntu |
-| Disk space | The tool home holds the Python environment and the speech model | About 1.2 GB on Apple Silicon. Remove it with `rm -r ~/.yt2agent` to start over |
+| Disk space | The tool home holds the Python environment and the speech model | About 3 GB on Apple Silicon with the speech model, 1.4 GB before it. Remove it with `rm -r ~/.yt2agent` to start over |
 | Behind a proxy | Downloads are blocked | Set `HTTPS_PROXY` before running setup and fetch |
 
 ## Environment variables

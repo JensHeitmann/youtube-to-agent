@@ -7,7 +7,7 @@ Use GitHub's private reporting: on the repository page open **Security**, then *
 ## What the tool does on your machine
 
 - **Runs locally.** No hosted model, no API key, no telemetry. The only network traffic is to YouTube (through yt-dlp), to the Python package index and GitHub during setup, and to Hugging Face the first time a Whisper model is downloaded.
-- **Installs into one folder.** Setup writes to `~/.yt2agent` (or `YT2AGENT_HOME`). It does not use sudo and does not change system Python. If uv is missing, setup can install it into your user folder with uv's own installer.
+- **Installs into one folder.** Setup writes to `~/.yt2agent` (or `YT2AGENT_HOME`). It does not use sudo and does not change system Python. If uv is missing, setup fetches it with uv's own installer into that same folder, and no shell profile is edited. The speech model is downloaded into that folder too.
 - **Keeps cookies out of the corpus.** If you point it at a browser's cookies to get past a sign-in wall, yt-dlp reads them for the request. They are not written to the work folder. The downloader's raw metadata, which can carry signed URLs that include your IP address, is discarded: only a short list of safe fields is stored.
 
 ## Videos are outside content
