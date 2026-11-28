@@ -270,8 +270,12 @@ def mark_duplicates(corpus_dir, manifest: dict, threshold: float = 0.8) -> None:
         if len(sh) > 50:
             shared = Counter(owner[h] for h in sh if h in owner)
             if sum(shared.values()) / len(sh) >= threshold:
-                big = [k for k, n in shared.items() if n / len(sh) >= 0.1] or [shared.most_common(1)[0][0]]
-                flags.append("mostly repeats " + ", ".join(sorted(big, key=lambda k: int(k[1:]))))
+                # Every source it really overlaps is named, so nobody drops one lesson when
+                # the thing to leave out is the compilation.
+                big = [k for k, n in shared.items() if n / len(sh) >= 0.02] or [shared.most_common(1)[0][0]]
+                big.sort(key=lambda k: int(k[1:]))
+                more = f" and {len(big) - 8} more" if len(big) > 8 else ""
+                flags.append("mostly repeats " + ", ".join(big[:8]) + more)
         src["flags"] = flags
         for h in sh:
             owner.setdefault(h, src["key"])

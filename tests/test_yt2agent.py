@@ -907,6 +907,43 @@ class Review(unittest.TestCase):
         rep = self.check("Presets live in /home/alex/.config/blender/. [S1 0:08] [S2 0:04]")
         self.assertTrue(any(i["check"] == "portable" and i["level"] == "warn" for i in rep.items))
         self.assertFalse(any(i["check"] == "portable" and i["level"] == "fail" for i in rep.items))
+        # The builder's home is known from where the work sits, also when HOME points elsewhere.
+        self.assertIn("/home/sam", verify.own_homes(Path("/home/sam/yt2agent-work/build/demo")))
+        old = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.root / "sandbox-home")
+        try:
+            import pwd
+            self.assertIn(pwd.getpwuid(os.getuid()).pw_dir.rstrip("/"), verify.own_homes())
+        except ImportError:
+            pass
+        finally:
+            if old is None:
+                del os.environ["HOME"]
+            else:
+                os.environ["HOME"] = old
+
+    def test_a_title_or_channel_is_never_template_text(self):
+        build = write_skill(self.root / "titles", "A rule. [S1 0:08] [S2 0:04]")
+        (build / "references" / "SOURCES.md").write_text(
+            "| Key | Video | Channel |\n|---|---|---|\n"
+            "| S1 | [React TODO App [Full Course]](https://www.youtube.com/watch?v=vid00000001) | TBD Games |\n"
+            "| S2 | [Talk](https://www.youtube.com/watch?v=vid00000002) | FIXME Studio |\n")
+        rep = verify.check_build(str(build), str(self.cdir))
+        self.assertFalse(any(i["check"] == "unfilled" for i in rep.items), rep.items)
+
+    def test_a_video_with_one_written_track_and_no_language_is_read_from_it(self):
+        def german(tmp, vid, args):
+            langs = args[args.index("--sub-langs") + 1]
+            (tmp / f"{vid}.info.json").write_text(json.dumps(
+                {"id": vid, "title": "T", "duration": 60, "subtitles": {"de": [{}], "live_chat": [{}]}}))
+            if langs == "de":
+                (tmp / f"{vid}.de.json3").write_text(json.dumps(
+                    {"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": "hallo und willkommen"}]}]}))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        entry, _ = self.fetch_one(german)
+        self.assertEqual(entry["transcript_source"], "captions-manual")
+        self.assertEqual(self.whisper_langs, [])
 
     def test_marks_that_change_a_word_are_kept(self):
         self.assertNotEqual(corpus.norm_words("काला काला"), corpus.norm_words("किला केला"))
@@ -924,8 +961,9 @@ class Review(unittest.TestCase):
         """Four lessons and the 'full course' cut from them, fetched in the order given."""
         cdir = self.root / f"course-{'-'.join(order)}"
         manifest = corpus.load(cdir)
-        parts = {name: [f"{name}word{i}" for i in range(400)] for name in ("a", "b", "c", "d")}
-        parts["full"] = parts["a"] + parts["b"] + parts["c"] + parts["d"]
+        names = [n for n in order if n != "full"]
+        parts = {name: [f"{name}word{i}" for i in range(400)] for name in names}
+        parts["full"] = [w for name in names for w in parts[name]]
         for n, name in enumerate(order, 1):
             folder = cdir / "sources" / f"S{n}-vid{n:08d}"
             folder.mkdir(parents=True)
@@ -943,6 +981,9 @@ class Review(unittest.TestCase):
         flags = self.lessons(["full", "a", "b"])
         self.assertEqual(flags["full"], [])
         self.assertEqual(flags["a"], ["mostly repeats S1"])
+        twelve = [f"p{n}" for n in range(12)]
+        flags = self.lessons(twelve + ["full"])
+        self.assertEqual(flags["full"], ["mostly repeats S1, S2, S3, S4, S5, S6, S7, S8 and 4 more"])
 
     def test_a_video_is_read_in_the_language_it_is_spoken_in(self):
         asked = []

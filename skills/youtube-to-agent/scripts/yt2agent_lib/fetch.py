@@ -221,6 +221,12 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
         source = ""
         spoken = _spoken(info, tmp, vid)
         want = (lang or spoken or "en").lower()
+        if not lang and not spoken:
+            # Nothing says what language this is. If a person wrote captions in exactly one
+            # language, that is the one to read.
+            only = {k.lower().split("-")[0] for k in (info.get("subtitles") or {}) if k != "live_chat"}
+            if len(only) == 1:
+                want = only.pop()
         if whisper != "always":
             path, source = _pick_caption(tmp, vid, want, info)
             if source != "captions-manual":

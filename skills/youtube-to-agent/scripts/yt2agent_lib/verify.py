@@ -7,6 +7,7 @@ place of a method, a template nobody filled in.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -33,7 +34,10 @@ TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "template
 NOTE = re.compile(r"\bTODO\b|\bTBD\b|\bFIXME\b|\[[Ff]ill[^\]\n]*\]")
 FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.M | re.S)
 INLINE_CODE = re.compile(r"`[^`\n]+`")
-VIDEO_LINK = re.compile(r"\[[^\]\n]*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)")
+# A video's title and channel are the uploader's words, never template text: a title may say
+# TODO, and may carry brackets of its own.
+VIDEO_LINK = re.compile(r"\[(?:[^\[\]\n]|\[[^\]\n]*\])*\]\(https://www\.youtube\.com/watch\?v=[\w-]{11}\)")
+SOURCE_ROW = re.compile(r"^\|\s*S\d+\s*\|[^\n]*youtube\.com/watch\?v=[^\n]*$", re.M)
 PROSE_SUFFIXES = {".md", ".markdown", ".txt"}
 HOME_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Z]:\\Users\\[^\\\s]+\\)")
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
@@ -78,6 +82,23 @@ def _blank(m) -> str:
     return " " * len(m.group(0))
 
 
+def own_homes(*folders: Path) -> set[str]:
+    """Home folders that belong to whoever is building: this user's (also when HOME has been
+    pointed somewhere else, as sandboxes do) and the one the build or corpus sits under."""
+    homes = {str(Path.home())}
+    try:
+        import pwd
+        homes.add(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, AttributeError):
+        pass
+    for folder in folders:
+        for form in (folder.absolute(), folder.resolve()):
+            m = HOME_PATH.match(str(form) + os.sep)
+            if m:
+                homes.add(m.group(0))
+    return {h.rstrip("/\\") for h in homes if h.strip("/\\")}
+
+
 _shipped: set[str] | None = None
 
 
@@ -101,7 +122,7 @@ def leftovers(path: Path, text: str) -> list[tuple[int, str]]:
     A video title is never template text."""
     shipped = template_text()
     found = {m.start(): m.group(0) for m in BRACES.finditer(text) if m.group(0) in shipped}
-    scan = VIDEO_LINK.sub(_blank, text)
+    scan = VIDEO_LINK.sub(_blank, SOURCE_ROW.sub(_blank, text))   # rows first: they are told by their link
     prose = path.suffix.lower() in PROSE_SUFFIXES
     if prose:
         scan = INLINE_CODE.sub(_blank, FENCE.sub(_blank, scan))
@@ -279,7 +300,7 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
     # ---- leftovers, private paths, secrets
     clean = True
     example_pending = 0
-    own_home = str(Path.home()).rstrip("/\\")
+    mine = own_homes(build, root)
     for path, text in texts.items():
         rel = str(path.relative_to(build))
         for pos, left in leftovers(path, text):
@@ -292,7 +313,7 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
             clean = False
         for m in HOME_PATH.finditer(text):
             where = f"{rel}:{_line(text, m.start())}"
-            if m.group(0).rstrip("/\\") == own_home:
+            if m.group(0).rstrip("/\\") in mine:
                 rep.fail("portable", f"a path into your own home folder: {m.group(0)}", where)
                 clean = False
             else:
@@ -315,7 +336,7 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
         rep.warn("unfilled", "the example file still holds its template text. Fill it from the cold test, then "
                              "run check again without --draft")
     if clean:
-        rep.ok("clean", "no template leftovers, home-folder paths or secrets")
+        rep.ok("clean", "no template leftovers, paths into your own home folder or secrets")
 
     # ---- a core that moved on after it was copied into the build
     core_copy = next((p for p in (build / "knowledge" / "CORE.md", build / "references" / "core.md") if p.exists()), None)
