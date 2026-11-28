@@ -7,10 +7,8 @@ resumed: a source that already has a transcript is skipped unless --force is giv
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
