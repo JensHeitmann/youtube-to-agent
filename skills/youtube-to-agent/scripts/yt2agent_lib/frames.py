@@ -77,8 +77,16 @@ def _download_video(folder: Path, url: str, height: int) -> Path:
     media = folder / "_media"
     media.mkdir(parents=True, exist_ok=True)
     existing = [p for p in media.glob("video.*") if p.suffix not in (".part", ".ytdl")]
+    asked = media / "asked-height"
     if existing:
-        return existing[0]
+        try:
+            had = int(asked.read_text().strip())
+        except (OSError, ValueError):
+            had = 0
+        if had >= height:
+            return existing[0]
+        for old in existing:   # kept from a smaller request: fetch it again at the size asked for now
+            old.unlink()
     fmt = (f"bv*[height<={height}][ext=mp4]/bv*[height<={height}]/b[height<={height}]/bv*/b")
     cmd = env.ytdlp_base() + ["-f", fmt, "-N", "8", "--no-playlist", "-o", str(media / "video.%(ext)s"), url]
     try:
@@ -89,6 +97,7 @@ def _download_video(folder: Path, url: str, height: int) -> Path:
     if r.returncode != 0 or not found:
         status, hint = classify_error(r.stderr)
         raise env.ToolError(f"Could not download the video ({status}): {hint}")
+    asked.write_text(str(height))
     return found[0]
 
 
@@ -139,7 +148,9 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
             stamped = True
             for label in (stamp, ""):
                 cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
-                       "-vf", f"fps=1/{interval:.3f},scale=320:-2,{label}tile=6x6", "-frames:v", str(count),
+                       # round=up makes thumbnail n show the video at n times the interval, which is
+                       # the time printed on it and listed in INDEX.md
+                       "-vf", f"fps=1/{interval:.3f}:round=up,scale=320:-2,{label}tile=6x6", "-frames:v", str(count),
                        "-q:v", "4", str(out / "overview-%d.jpg")]
                 r = env.run(cmd, timeout=3600, env=env.tool_env())
                 made = sorted(out.glob("overview-*.jpg"))
@@ -196,6 +207,12 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
             lines.append(f"| `{row['file']}` | {fmt_ts(row['time'])} | {row['why']} | {row['said'][:220].replace('|', '/')} |")
     (out / "INDEX.md").write_text("\n".join(lines) + "\n")
     kept = f" ({len(sheet_lines)} overview sheet(s) from an earlier run kept)" if sheet_lines and not new_sheets else ""
+    if not rows and not new_sheets:
+        why = ("the speaker never points at the screen in words, so --cues found no moments" if cues and not at
+               else "ffmpeg could not read a frame at the times asked for")
+        print(f"{src['key']}: no frames taken: {why}. Use --at with times from your notes, "
+              f"or --overview for a sheet of the whole video.{kept}")
+        return 1
     print(f"{src['key']}: {new_sheets} new overview sheet(s), {len(rows)} new still(s) in {out}{kept}")
     print(f"Read {out / 'INDEX.md'} first, then open the images.")
     return 0

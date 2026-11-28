@@ -82,8 +82,10 @@ if [ "$uninstall" -eq 1 ]; then
   if [ -L "$link" ]; then rm "$link"; say "  removed $link"; fi
 
   if [ -d "$TOOL_HOME" ]; then
-    if [ ! -f "$TOOL_HOME/config.json" ] && [ ! -d "$TOOL_HOME/venv" ] && [ ! -d "$TOOL_HOME/src" ]; then
-      say "  left $TOOL_HOME alone: it does not look like the yt2agent tool home"
+    # Only a folder this tool marked as its own is ever removed, and never a home or root folder.
+    real_home="$(cd "$TOOL_HOME" && pwd -P)"
+    if [ ! -f "$TOOL_HOME/.yt2agent-home" ] || [ "$real_home" = "/" ] || [ "$real_home" = "$(cd "$HOME" && pwd -P)" ]; then
+      say "  left $TOOL_HOME alone: it is not marked as the yt2agent tool home"
     else
       size="$(du -sh "$TOOL_HOME" 2>/dev/null | cut -f1 || true)"
       answer="n"
@@ -121,7 +123,11 @@ if [ -n "$script_dir" ] && [ -f "$script_dir/skills/$SKILL/SKILL.md" ]; then
 else
   command -v git >/dev/null 2>&1 || die "git is required to download the repo. Install git, then run this again."
   src="$TOOL_HOME/src"
+  if [ -d "$TOOL_HOME" ] && [ ! -f "$TOOL_HOME/.yt2agent-home" ] && [ -n "$(ls -A "$TOOL_HOME" 2>/dev/null)" ]; then
+    die "$TOOL_HOME already holds other files, so it will not be used as the tool home. Point YT2AGENT_HOME at an empty folder, or unset it."
+  fi
   mkdir -p "$TOOL_HOME"
+  [ -f "$TOOL_HOME/.yt2agent-home" ] || printf 'The yt2agent tool home. Everything in here can be rebuilt with: yt2agent setup\n' > "$TOOL_HOME/.yt2agent-home"
   if [ -d "$src/.git" ]; then
     git -C "$src" fetch --quiet --depth 1 origin "$ref"
     git -C "$src" checkout --quiet --detach FETCH_HEAD

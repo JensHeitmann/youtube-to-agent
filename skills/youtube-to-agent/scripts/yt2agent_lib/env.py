@@ -31,6 +31,9 @@ DEFAULT_MODELS = {
 EARSHOT_SPEC = "earshot @ git+https://github.com/Leonxlnx/earshot@v1.0.0"
 
 
+HOME_MARKER = ".yt2agent-home"
+
+
 def model_for(backend: str, wanted: str | None = None) -> str:
     """The model name to hand a backend. The two backends name models differently: mlx takes a
     Hugging Face repo (mlx-community/...), faster-whisper takes its own short names (small,
@@ -221,8 +224,13 @@ def setup(whisper: str = "auto", with_earshot: bool = False, bootstrap_uv: bool 
           update: bool = False) -> int:
     """Create the tool home and install everything the pipeline needs."""
     root = home()
+    if root.is_dir() and not (root / HOME_MARKER).exists() and any(root.iterdir()):
+        raise ToolError(f"{root} already holds other files, so it will not be used as the tool home. "
+                        "Point YT2AGENT_HOME at an empty folder, or unset it to use ~/.yt2agent.")
     root.mkdir(parents=True, exist_ok=True)
     (root / "bin").mkdir(exist_ok=True)
+    # The uninstaller removes a folder only when it carries this file.
+    (root / HOME_MARKER).write_text("The yt2agent tool home. Everything in here can be rebuilt with: yt2agent setup\n")
     _say(f"yt2agent {__version__} setup. Tool home: {root}")
 
     uv = _find_uv()

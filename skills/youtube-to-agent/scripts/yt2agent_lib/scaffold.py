@@ -69,7 +69,9 @@ def scaffold(kind: str, name: str, corpus_dir: str, out: str, title: str | None 
     if not ok:
         raise env.ToolError(f"no fetched sources in {corpus_dir}. Run fetch first.")
     dest = Path(out).expanduser() / name
-    if dest.exists() and any(dest.iterdir()):
+    if dest.is_symlink():
+        raise env.ToolError(f"{dest} is a link to another place. Remove the link or pick another folder.")
+    if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
         raise env.ToolError(f"{dest} already exists and is not empty. Pick another name or folder.")
     src = TEMPLATES / kind
     if not src.is_dir():

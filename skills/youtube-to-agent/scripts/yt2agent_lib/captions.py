@@ -63,7 +63,9 @@ def parse_vtt(raw: str) -> list[dict]:
             if not line.strip():
                 flush()
                 start, lines = None, []
-            elif not line.strip().isdigit():
+            else:
+                # A cue's number sits above its time line, so anything here is spoken text,
+                # including a line that is only a number.
                 lines.append(line)
     flush()
     return _dedupe(segments)
@@ -71,11 +73,12 @@ def parse_vtt(raw: str) -> list[dict]:
 
 def _dedupe(segments: list[dict]) -> list[dict]:
     """Drop the rolling repeats in auto-captions: a segment that only restates the
-    previous one, or that starts with all of it."""
+    previous one, or that starts with all of it. Only lines that touch in time count:
+    the same words said again two minutes later are said again."""
     out: list[dict] = []
     for seg in segments:
         text = seg["text"]
-        if out:
+        if out and seg["start"] <= out[-1]["end"] + 1.5:
             prev = out[-1]["text"]
             if text == prev or prev.endswith(text):
                 out[-1]["end"] = max(out[-1]["end"], seg["end"])

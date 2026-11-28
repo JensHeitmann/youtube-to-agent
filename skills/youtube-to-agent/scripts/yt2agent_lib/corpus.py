@@ -16,7 +16,8 @@ from pathlib import Path
 from . import __version__
 from .captions import fmt_ts, paragraphs
 
-WORD = re.compile(r"[a-z0-9']+")
+WORD = re.compile(r"(?:[^\W_]|')+")   # letters and digits in any script, plus the apostrophe
+NO_SPACES = re.compile(r"[぀-ヿ㐀-䶿一-鿿가-힯]")   # scripts written without spaces
 STOP = set("""a an and are as at be been but by can could did do does for from had has have he her his how i if in
 into is it its just like me my no not of on or our she so some than that the their them then there these they this
 to too up us was we were what when which who will with would you your yeah okay ok going gonna really very also
@@ -30,7 +31,15 @@ pretty quite""".split())
 
 
 def norm_words(text: str) -> list[str]:
-    return WORD.findall(text.lower().replace("’", "'"))
+    """Words for matching: lower case, punctuation gone. Chinese, Japanese and Korean text
+    has no spaces, so there each character counts as a word."""
+    out: list[str] = []
+    for token in WORD.findall(text.lower().replace("’", "'")):
+        if NO_SPACES.search(token):
+            out.extend(ch for ch in token if ch != "'")
+        else:
+            out.append(token)
+    return out
 
 
 def load(corpus_dir) -> dict:
@@ -237,7 +246,9 @@ def mark_duplicates(corpus_dir, manifest: dict, threshold: float = 0.8) -> None:
 def paragraph_at(corpus_dir, src: dict, seconds: float, window: float = 100.0) -> str:
     """The transcript text around a timestamp: what a citation should be checked against."""
     segs = segments(corpus_dir, src)
-    return " ".join(s["text"] for s in segs if seconds - 20 <= s["start"] <= seconds + window)
+    # By overlap, not by start: a long caption that began earlier still covers this moment.
+    return " ".join(s["text"] for s in segs
+                    if s.get("end", s["start"]) >= seconds - 20 and s["start"] <= seconds + window)
 
 
 def paragraph_texts(corpus_dir, src: dict) -> list[dict]:

@@ -100,6 +100,9 @@ def _download_captions(tmp: Path, url: str, langs: str, with_info: bool) -> subp
 def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> tuple[list[dict], str]:
     cfg = env.load_config()
     backend = cfg.get("whisper_backend")
+    if backend == "none":
+        raise env.ToolError("no captions, and Whisper was switched off at setup. Switch it on with: "
+                            "yt2agent setup --whisper faster (or --whisper mlx on Apple Silicon)")
     if backend not in ("mlx", "faster") or not env.venv_python().exists():
         raise env.ToolError("no captions, and Whisper is not set up. Run: yt2agent setup")
     model = env.model_for(backend, model or cfg.get("whisper_model"))
@@ -156,6 +159,14 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
         if not info_path.exists():
             found = list(tmp.glob("*.info.json"))
             info_path = found[0] if found else info_path
+        captions_limited = whisper != "always" and classify_error(r.stderr)[0] == "rate_limited"
+        if not info_path.exists() and captions_limited and whisper == "auto":
+            # yt-dlp asks for captions before it writes the video's details, so a throttled
+            # caption request leaves nothing behind. The video itself is often still
+            # reachable: ask for the details alone, then transcribe locally below.
+            _ytdlp(["--skip-download", "--no-playlist", "--write-info-json", "-o", str(tmp / "%(id)s.%(ext)s"), url])
+            found = list(tmp.glob("*.info.json"))
+            info_path = found[0] if found else info_path
         if not info_path.exists():
             status, hint = classify_error(r.stderr)
             if status == "rate_limited":
@@ -174,17 +185,17 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
 
         segments: list[dict] = []
         source = ""
-        captions_limited = False
         if whisper != "always":
             path, source = _pick_caption(tmp, vid, lang, info)
-            if not path:
-                # a creator-written track under a regional key such as en-GB
+            if source != "captions-manual":
+                # A track the creator wrote beats an automatic one, also when it sits under a
+                # regional key such as en-GB that the first request did not ask for.
                 regional = [k for k in (info.get("subtitles") or {}) if k.lower().startswith(lang + "-")]
                 if regional:
-                    r = _download_captions(tmp, url, regional[0], with_info=False)
+                    again = _download_captions(tmp, url, regional[0], with_info=False)
+                    captions_limited = captions_limited or classify_error(again.stderr)[0] == "rate_limited"
                     path, source = _pick_caption(tmp, vid, lang, info)
-            if not path and classify_error(r.stderr)[0] == "rate_limited":
-                captions_limited = True
+            captions_limited = captions_limited and not path
             if path:
                 try:
                     segments = captions.parse_caption_file(str(path))
@@ -302,6 +313,7 @@ def run(inputs: list[str], out: str, lang: str = "en", whisper: str = "auto", mo
     _say(f"Fetching {len(videos)} video{'s' if len(videos) != 1 else ''} into {corpus_dir}")
     stopped = ""
     fetched = 0
+    kept_old: list[str] = []
     for n, video in enumerate(videos, 1):
         label = f"[{n}/{len(videos)}]"
         attempt = 0
@@ -322,17 +334,31 @@ def run(inputs: list[str], out: str, lang: str = "en", whisper: str = "auto", mo
                 _say(f"      rate limited by YouTube; waiting {wait} s before retry {attempt} of 2 ...")
                 time.sleep(wait)
         cached = entry.pop("_cached", False)
-        manifest["sources"] = [s for s in manifest["sources"] if s["id"] != entry["id"]] + [entry]
-        manifest["sources"].sort(key=lambda s: int(s["key"][1:]))
-        corpus.save(corpus_dir, manifest)
-        title = (entry.get("title") or entry["id"])[:70]
-        if entry["status"] == "ok":
-            tag = "already fetched" if cached else entry["transcript_source"]
-            _say(f"  {label} {entry['key']}  {title}  ({tag}, {entry['words']:,} words)")
-            fetched += 0 if cached else 1
+        before = next((s for s in manifest["sources"] if s["id"] == entry["id"]), None)
+        title = (entry.get("title") or (before or {}).get("title") or entry["id"])[:70]
+        if entry["status"] != "ok" and before and before.get("status") == "ok":
+            # A refresh that fails must not cost the transcript that is already there.
+            _say(f"  {label} {entry['key']}  {title}  refresh FAILED ({entry['status']}): kept the transcript "
+                 "already there")
+            kept_old.append(entry["key"])
         else:
-            _say(f"  {label} {entry['key']}  {title}  FAILED: {entry['status']}: {entry.get('error', '')}")
+            manifest["sources"] = [s for s in manifest["sources"] if s["id"] != entry["id"]] + [entry]
+            manifest["sources"].sort(key=lambda s: int(s["key"][1:]))
+            corpus.save(corpus_dir, manifest)
+            if entry["status"] == "ok":
+                tag = "already fetched" if cached else entry["transcript_source"]
+                _say(f"  {label} {entry['key']}  {title}  ({tag}, {entry['words']:,} words)")
+                fetched += 0 if cached else 1
+            else:
+                _say(f"  {label} {entry['key']}  {title}  FAILED: {entry['status']}: {entry.get('error', '')}")
         if stopped:
+            # The ones never reached stay on the map, so nothing drops out of sight.
+            for later in videos[n:]:
+                if not any(s["id"] == later["id"] for s in manifest["sources"]):
+                    manifest["sources"].append({
+                        "key": corpus.key_for(manifest, later["id"]), "id": later["id"], "url": later["url"],
+                        "title": later.get("title", ""), "dir": "", "status": "not_tried",
+                        "error": "the run stopped before this one", "flags": []})
             break
         if not cached and n < len(videos):
             time.sleep(pause)
@@ -356,10 +382,12 @@ def run(inputs: list[str], out: str, lang: str = "en", whisper: str = "auto", mo
         _say("Checks: nothing flagged (no low-speech, translated or repeated sources).")
     if failed:
         _say(f"{len(failed)} not fetched: " + ", ".join(f"{s['key']} ({s['status']})" for s in failed))
+    if kept_old:
+        _say(f"{len(kept_old)} not refreshed, earlier transcript kept: " + ", ".join(kept_old))
     if stopped:
         _say(f"\nStopped early: {stopped}\nResume with the same command; finished sources are skipped.")
         return 3
-    return 0 if not failed else 2
+    return 0 if not failed and not kept_old else 2
 
 
 def print_list(url: str, as_json: bool, cap: int | None, list_opts: dict) -> int:
@@ -390,6 +418,6 @@ def print_list(url: str, as_json: bool, cap: int | None, list_opts: dict) -> int
         views = f"{e['views']:,}" if isinstance(e.get("views"), int) else "?"
         length = captions.fmt_ts(e["duration"]) if e.get("duration") else "?"
         print(f"| {i} | {e['id']} | {length} | {views} | {date} | {e['title'].replace('|', '/')} |")
-    print("\nDates on channel listings are approximate. Fetch the ones you want by id: "
-          "yt2agent fetch <id> <id> ... --out <folder>")
+    print("\nDates in a listing are approximate; the exact date is read when a video is fetched. "
+          "Fetch the ones you want by id: yt2agent fetch <id> <id> ... --out <folder>")
     return 0

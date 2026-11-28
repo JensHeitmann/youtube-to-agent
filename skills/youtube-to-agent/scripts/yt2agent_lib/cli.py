@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -203,9 +204,26 @@ def cmd_listen(args) -> int:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+DASH_ID = re.compile(r"^-[A-Za-z0-9_-]{10}$")
+WATCH = "https://www.youtube.com/watch?v="
+
+
+def _protect_ids(argv: list[str], ap: argparse.ArgumentParser) -> list[str]:
+    """A video id can start with a dash (-pCf3DjsEBg), which would be read as an option.
+    Such an id is turned into its link before the arguments are parsed."""
+    options: set[str] = set()
+    for action in ap._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for parser in action.choices.values():
+                options.update(parser._option_string_actions)
+    return [WATCH + a if DASH_ID.match(a) and a not in options else a for a in argv]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = build_parser()
-    args = ap.parse_args(argv)
+    args = ap.parse_args(_protect_ids(list(sys.argv[1:] if argv is None else argv), ap))
+    if getattr(args, "cmd", "") == "frames" and args.source.startswith(WATCH):
+        args.source = args.source[len(WATCH):]
     if not args.cmd:
         ap.print_help()
         return 0

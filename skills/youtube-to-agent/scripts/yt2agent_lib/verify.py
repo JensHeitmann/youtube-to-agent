@@ -13,8 +13,12 @@ from pathlib import Path
 from . import corpus
 from .captions import fmt_ts, parse_ts
 
-CITE = re.compile(r"\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]")
-ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]')
+# Anything shaped like a tag is collected, then its time is checked. A tag the pattern
+# quietly skipped would be a tag nobody checked.
+CITE = re.compile(r"\[(S\d+)\s+([^\]\n]{1,24})\]")
+STAMP = re.compile(r"\d{1,3}(?::\d{2}){1,2}")
+ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+([^\]\n]{1,24})\]')
+TAG_FIRST = re.compile(r'\[(S\d+)\s+(\d{1,3}(?::\d{2}){1,2})\][\s:*_]{0,4}["“]([^"“”\n]{12,900})["”]')
 ANY_QUOTE = re.compile(r'["“]([^"“”\n]{20,900})["”]')
 # Third-person forms only: "he says", never the instruction "say".
 SPOKEN = re.compile(r'\b(says|said|calls it|called it|puts it|tells (?:us|you)|told (?:us|you)|states|stated|'
@@ -137,8 +141,24 @@ def _parts(quote: str) -> list[list[str]]:
     return [w for w in (corpus.norm_words(p) for p in pieces) if w]
 
 
+def _in_order(haystack: list[str], parts: list[list[str]]) -> bool:
+    """Every piece of a cut quote is there, one after the other. Pieces in the wrong order,
+    or the same words counted twice, are a different sentence."""
+    pos = 0
+    for needle in parts:
+        n = len(needle)
+        at = next((i for i in range(pos, len(haystack) - n + 1)
+                   if haystack[i] == needle[0] and haystack[i:i + n] == needle), -1)
+        if at < 0:
+            return False
+        pos = at + n
+    return True
+
+
 def _bad_time(stamp: str) -> bool:
-    """9:99 and 1:75:00 are not times."""
+    """9:99 and 1:75:00 are not times, and neither is anything that is not m:ss or h:mm:ss."""
+    if not STAMP.fullmatch(stamp):
+        return True
     parts = stamp.split(":")
     return any(int(p) > 59 for p in parts[1:])
 
@@ -234,14 +254,15 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
     for path, text in texts.items():
         rel = str(path.relative_to(build))
         for m in CITE.finditer(text):
-            key, stamp = m.group(1), m.group(2)
+            key, stamp = m.group(1), m.group(2).strip()
             if key not in srcs:
                 rep.fail("citation", f"[{key} {stamp}] points at a source that is not in the corpus",
                          f"{rel}:{_line(text, m.start())}")
                 bad += 1
                 continue
             if _bad_time(stamp):
-                rep.fail("citation", f"[{key} {stamp}] is not a real time", f"{rel}:{_line(text, m.start())}")
+                rep.fail("citation", f"[{key} {stamp}] is not a time check can read. Write one moment per tag, "
+                                     f"as [{key} m:ss] or [{key} h:mm:ss]", f"{rel}:{_line(text, m.start())}")
                 bad += 1
                 continue
             limit = (srcs[key].get("duration") or 0) + 5
@@ -267,13 +288,17 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
         rel = str(path.relative_to(build))
         spans = []
         for m in ATTRIBUTED.finditer(text):
-            quote, key, stamp = m.group(1), m.group(2), m.group(3)
+            quote, key, stamp = m.group(1), m.group(2), m.group(3).strip()
             spans.append(m.span(1))
-            if key not in srcs:
-                continue
+            if key not in srcs or _bad_time(stamp):
+                continue   # already reported as a bad tag
             checked += 1
             where = f"{rel}:{_line(text, m.start())}"
             n_words = len(corpus.norm_words(quote))
+            if not n_words:
+                rep.fail("quote", f'"{quote[:40]}" has no words to check against the transcript', where)
+                wrong += 1
+                continue
             if n_words > QUOTE_MAX:
                 rep.fail("quote", f"a {n_words}-word quote; keep quotes under {QUOTE_MAX} words and say the rest in "
                                   "your own words", where)
@@ -284,21 +309,35 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
                 continue
             parts = _parts(quote)
             window = corpus.norm_words(corpus.paragraph_at(root, srcs[key], parse_ts(stamp)))
-            if all(_contains(window, p) for p in parts):
+            if _in_order(window, parts):
                 continue
             wrong += 1
             short = quote[:70] + ("..." if len(quote) > 70 else "")
-            if all(_contains(words_by_key[key], p) for p in parts):
+            if _in_order(words_by_key[key], parts):
                 hits = corpus.find(root, {"sources": [srcs[key]]}, " ".join(parts[0]))
                 at = hits[0]["time"] if hits else "another time"
                 rep.fail("quote", f'"{short}" is in {key} but at {at}, not {stamp}', where)
+            elif all(_contains(words_by_key[key], p) for p in parts):
+                rep.fail("quote", f'"{short}": the pieces are in {key} but not in this order. Quote them in the '
+                                  "order they were said", where)
             else:
-                other = [k for k, w in words_by_key.items() if k != key and all(_contains(w, p) for p in parts)]
+                other = [k for k, w in words_by_key.items() if k != key and _in_order(w, parts)]
                 if other:
                     rep.fail("quote", f'"{short}" is said in {other[0]}, not {key}', where)
                 else:
                     rep.fail("quote", f'"{short}" is not in the corpus word for word: fix the wording from the '
                                       "transcript or drop the quote marks", where)
+        # the tag written in front: [S1 4:12] "..."
+        for m in TAG_FIRST.finditer(text):
+            key, stamp, quote = m.group(1), m.group(2), m.group(3)
+            if any(a <= m.start(3) < b for a, b in spans) or key not in srcs or _bad_time(stamp):
+                continue
+            parts = _parts(quote)
+            if parts and not _in_order(corpus.norm_words(corpus.paragraph_at(root, srcs[key], parse_ts(stamp))), parts):
+                rep.warn("quote", f'"{quote[:60]}" follows the tag [{key} {stamp}] but is not what the source says '
+                                  "there. Put the tag after the closing quote mark and fix the wording, or drop "
+                                  "the quote marks", f"{rel}:{_line(text, m.start())}")
+            spans.append(m.span(3))
         for m in ANY_QUOTE.finditer(text):
             if any(a <= m.start(1) < b for a, b in spans):
                 continue
@@ -452,6 +491,7 @@ def print_report(rep: Report, as_json: bool = False) -> int:
     draft = " as a draft (run it once more without --draft after the cold test)" if getattr(rep, "draft", False) else ""
     print(f"\n{'FAILED' if fails else 'PASSED' + draft}: {fails} failure(s), {warns} warning(s)")
     if not fails:
-        print("check confirms that quotes are real and tags point somewhere. Whether a tagged moment supports the "
-              "claim beside it is for the cold test and the reviewer.")
+        print("check confirms that tagged quotes are real and tags point somewhere. It does not read words in "
+              "quotation marks that carry no tag, and whether a tagged moment supports the claim beside it is "
+              "for the cold test and the reviewer.")
     return 1 if fails else 0

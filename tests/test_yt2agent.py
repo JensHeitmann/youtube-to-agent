@@ -311,7 +311,7 @@ class Check(unittest.TestCase):
 
     def test_a_time_that_is_not_a_time_fails(self):
         rep = self.check("A rule. [S1 0:99]")
-        self.assertTrue(any("not a real time" in i["message"] for i in rep.items if i["level"] == "fail"))
+        self.assertTrue(any("not a time check can read" in i["message"] for i in rep.items if i["level"] == "fail"))
 
     def test_words_put_in_a_speakers_mouth_are_flagged(self):
         rep = self.check("He says \"keyframes are pure evil\" and moves on. A rule. " + tag(self.cdir, "volume beats cleverness"))
@@ -607,6 +607,243 @@ class Cli(unittest.TestCase):
             self.assertIn("FAILED", r.stdout)
             r = self.run_cli("find", "one ask per email", "--corpus", str(cdir))
             self.assertIn("[S1 ", r.stdout)
+
+
+class Review(unittest.TestCase):
+    """One test per defect the outside review and the cold builds found."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cdir = make_corpus(self.root)
+        self.n = 0
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def check(self, body):
+        self.n += 1
+        return verify.check_build(str(write_skill(self.root / f"probe-{self.n}", body)), str(self.cdir))
+
+    def said(self, rep, level, text):
+        return any(text in i["message"] for i in rep.items if i["level"] == level)
+
+    # ---- captions
+
+    def test_a_caption_line_that_is_only_a_number_is_kept(self):
+        raw = "WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.000\nset it to\n\n2\n00:00:02.000 --> 00:00:04.000\n42\n"
+        self.assertEqual([s["text"] for s in captions.parse_vtt(raw)], ["set it to", "42"])
+
+    def test_the_same_words_said_again_later_are_kept(self):
+        raw = json.dumps({"events": [
+            {"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": "increase the value"}]},
+            {"tStartMs": 120000, "dDurationMs": 2000, "segs": [{"utf8": "increase the value"}]}]})
+        segs = captions.parse_json3(raw)
+        self.assertEqual([s["start"] for s in segs], [0.0, 120.0])
+
+    # ---- check
+
+    def test_an_invented_quote_in_another_script_fails(self):
+        rep = self.check('"这句话没有人说过" [S1 0:08]\n\n[S2 0:04]')
+        self.assertTrue(self.said(rep, "fail", "not in the corpus"))
+        self.assertEqual(corpus.norm_words("你好 world"), ["你", "好", "world"])
+        rep = self.check('"--- ... ---" [S1 0:08]\n\n[S2 0:04]')
+        self.assertTrue(self.said(rep, "fail", "no words to check"))
+
+    def test_a_tag_check_cannot_read_fails(self):
+        for bad in ("[S99 123:00]", "[S1 0:10-0:20]", "[S1 0:10, 0:40]", "[S1 about a minute in]"):
+            rep = self.check(f"A rule. {bad} And a good one. [S1 0:30] [S2 0:30]")
+            self.assertTrue(rep.failed, bad)
+            self.assertTrue(any(i["check"] == "citation" and i["level"] == "fail" for i in rep.items), bad)
+
+    def test_a_cut_quote_with_its_halves_swapped_fails(self):
+        where = tag(self.cdir, "the first rule is")
+        self.assertFalse(self.said(self.check(f'"the first rule is ... so send more" {where}\n\n[S2 0:30]'), "fail", "order"))
+        self.assertTrue(self.said(self.check(f'"so send more ... the first rule is" {where}\n\n[S2 0:30]'), "fail", "order"))
+
+    def test_a_long_caption_still_covers_a_tag_inside_it(self):
+        folder = self.cdir / "sources" / "S1-vid00000001"
+        (folder / "transcript.json").write_text(json.dumps({"segments": [
+            {"start": 0.0, "end": 40.0, "text": "a manual caption that runs for a long while before it ends"}]}))
+        rep = self.check('"a manual caption that runs" [S1 0:30]\n\n[S2 0:30]')
+        self.assertFalse(any(i["check"] == "quote" and i["level"] == "fail" for i in rep.items), rep.items)
+
+    def test_a_tag_written_in_front_of_a_made_up_quote_is_flagged(self):
+        where = tag(self.cdir, "volume beats cleverness")
+        rep = self.check(f'{where} "nobody in either talk ever said this line" is how it opens.\n\n[S2 0:30]')
+        self.assertTrue(self.said(rep, "warn", "follows the tag"))
+        rep = self.check(f'{where} "volume beats cleverness every single time" is how it opens.\n\n[S2 0:30]')
+        self.assertFalse(self.said(rep, "warn", "follows the tag"))
+
+    # ---- fetch
+
+    def run_fetch(self, videos, fake, force=False):
+        from yt2agent_lib import fetch
+        keep = (fetch.resolve, fetch.fetch_video, fetch.time.sleep, fetch._say)
+        said = []
+        fetch.resolve = lambda *a, **k: (videos, [], [])
+        fetch.fetch_video = fake
+        fetch.time.sleep = lambda s: None
+        fetch._say = said.append
+        try:
+            code = fetch.run(["x"], str(self.root / "c2"), force=force)
+        finally:
+            fetch.resolve, fetch.fetch_video, fetch.time.sleep, fetch._say = keep
+        return code, corpus.load(self.root / "c2"), "\n".join(said)
+
+    def test_a_rate_limit_stops_the_run_and_keeps_the_rest_on_the_map(self):
+        from yt2agent_lib import fetch
+        videos = [{"id": f"vid{n:08d}", "url": f"https://youtu.be/vid{n:08d}", "title": f"T{n}"} for n in (1, 2, 3, 4)]
+
+        def fake(corpus_dir, manifest, vid, url, **kw):
+            if vid == "vid00000002":
+                raise fetch.RateLimited("slow down")
+            return {"key": corpus.key_for(manifest, vid), "id": vid, "url": url, "title": vid, "dir": "", "status": "ok",
+                    "words": 5, "transcript_source": "captions-auto", "flags": []}
+
+        code, manifest, said = self.run_fetch(videos, fake)
+        self.assertEqual(code, 3)
+        self.assertEqual([(s["key"], s["status"]) for s in manifest["sources"]],
+                         [("S1", "ok"), ("S2", "rate_limited"), ("S3", "not_tried"), ("S4", "not_tried")])
+        self.assertIn("Stopped early", said)
+
+    def test_a_failed_refresh_keeps_the_transcript_already_there(self):
+        videos = [{"id": "vid00000001", "url": "https://youtu.be/vid00000001", "title": "T1"}]
+        ok = {"key": "S1", "id": "vid00000001", "url": "u", "title": "T1", "dir": "", "status": "ok", "words": 5,
+              "transcript_source": "captions-auto", "flags": []}
+        self.run_fetch(videos, lambda *a, **k: dict(ok))
+        code, manifest, said = self.run_fetch(
+            videos, lambda *a, **k: dict(ok, status="network", error="offline"), force=True)
+        self.assertEqual(manifest["sources"][0]["status"], "ok")
+        self.assertEqual(code, 2)
+        self.assertIn("kept the transcript", said)
+
+    def fake_ytdlp(self, on_captions):
+        """Stands in for yt-dlp: writes what a real run would leave in the temp folder."""
+        def fake(args, timeout=900):
+            tmp = Path(next(a for a in args if a.endswith("%(id)s.%(ext)s"))).parent
+            vid = "abcdefghijk"
+            if "--write-subs" in args:
+                return on_captions(tmp, vid, args)
+            (tmp / f"{vid}.info.json").write_text(json.dumps({"id": vid, "title": "T", "duration": 60}))
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return fake
+
+    def fetch_one(self, on_captions):
+        from yt2agent_lib import fetch
+        keep = (fetch._ytdlp, fetch._whisper, fetch._say)
+        fetch._ytdlp = self.fake_ytdlp(on_captions)
+        fetch._whisper = lambda *a, **k: ([{"start": 0.0, "end": 2.0, "text": "transcribed on this machine"}], "whisper:test")
+        fetch._say = lambda m: None
+        try:
+            cdir = self.root / "c3"
+            entry = fetch.fetch_video(cdir, corpus.load(cdir), "abcdefghijk", "https://youtu.be/abcdefghijk")
+        finally:
+            fetch._ytdlp, fetch._whisper, fetch._say = keep
+        return entry, cdir
+
+    def test_throttled_captions_fall_back_to_whisper(self):
+        def throttled(tmp, vid, args):   # yt-dlp asks for captions first, so nothing is written at all
+            return subprocess.CompletedProcess(args, 1, "", "ERROR: HTTP Error 429: Too Many Requests")
+
+        entry, _ = self.fetch_one(throttled)
+        self.assertEqual(entry["status"], "ok", entry)
+        self.assertEqual(entry["transcript_source"], "whisper:test")
+        self.assertIn("captions were rate-limited; transcribed locally", entry["flags"])
+
+    def test_a_regional_track_the_creator_wrote_beats_the_automatic_one(self):
+        def one(text):
+            return json.dumps({"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": text}]}]})
+
+        def captions_for(tmp, vid, args):
+            langs = args[args.index("--sub-langs") + 1]
+            if langs == "en-GB":
+                (tmp / f"{vid}.en-GB.json3").write_text(one("written by the creator"))
+            else:
+                (tmp / f"{vid}.info.json").write_text(json.dumps(
+                    {"id": vid, "title": "T", "duration": 60, "subtitles": {"en-GB": [{}]},
+                     "automatic_captions": {"en": [{}]}}))
+                (tmp / f"{vid}.en.json3").write_text(one("guessed by the machine"))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        entry, cdir = self.fetch_one(captions_for)
+        self.assertEqual(entry["transcript_source"], "captions-manual")
+        self.assertIn("written by the creator", (cdir / entry["dir"] / "transcript.md").read_text())
+
+    # ---- frames, scaffold, setup, command line
+
+    def test_a_kept_video_is_fetched_again_when_a_larger_size_is_asked_for(self):
+        from yt2agent_lib import env
+        calls = []
+
+        def fake_run(cmd, timeout=None, env=None, **kw):
+            calls.append(cmd)
+            Path(next(a for a in cmd if a.endswith("video.%(ext)s")).replace("%(ext)s", "mp4")).write_bytes(b"x")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        keep = (env.run, env.ytdlp_base)
+        env.run, env.ytdlp_base = fake_run, lambda: ["yt-dlp"]
+        try:
+            folder = self.root / "media-test"
+            frames._download_video(folder, "u", 360)
+            frames._download_video(folder, "u", 360)
+            self.assertEqual(len(calls), 1, "the same size is reused")
+            frames._download_video(folder, "u", 1080)
+            self.assertEqual(len(calls), 2, "a larger size is fetched again")
+            frames._download_video(folder, "u", 720)
+            self.assertEqual(len(calls), 2, "a smaller size reuses the larger file")
+        finally:
+            env.run, env.ytdlp_base = keep
+
+    def test_scaffold_refuses_a_link_as_its_destination(self):
+        from yt2agent_lib import env
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (self.root / "build").mkdir()
+        (self.root / "build" / "demo").symlink_to(elsewhere, target_is_directory=True)
+        with self.assertRaises(env.ToolError):
+            scaffold.scaffold("skill", "demo", str(self.cdir), str(self.root / "build"))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_setup_refuses_a_folder_that_holds_other_files(self):
+        from yt2agent_lib import env
+        project = self.root / "my-project"
+        (project / "src").mkdir(parents=True)
+        old = os.environ.get("YT2AGENT_HOME")
+        os.environ["YT2AGENT_HOME"] = str(project)
+        try:
+            with self.assertRaises(env.ToolError):
+                env.setup()
+        finally:
+            if old is None:
+                del os.environ["YT2AGENT_HOME"]
+            else:
+                os.environ["YT2AGENT_HOME"] = old
+        self.assertEqual([p.name for p in project.iterdir()], ["src"])
+
+    def test_uninstall_leaves_a_folder_it_did_not_mark(self):
+        project = self.root / "my-project"
+        (project / "src").mkdir(parents=True)
+        (project / "config.json").write_text("{}")
+        home = self.root / "home"
+        home.mkdir()
+        r = subprocess.run(["bash", str(ROOT / "install.sh"), "--uninstall", "--yes"], capture_output=True, text=True,
+                           env=dict(os.environ, HOME=str(home), YT2AGENT_HOME=str(project)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((project / "src").is_dir(), r.stdout)
+        self.assertIn("not marked", r.stdout)
+
+    def test_a_video_id_that_starts_with_a_dash_is_not_read_as_an_option(self):
+        from yt2agent_lib import cli
+        ap = cli.build_parser()
+        argv = cli._protect_ids(["fetch", "-pCf3DjsEBg", "dQw4w9WgXcQ", "--out", "c", "--force", "--playlist"], ap)
+        self.assertEqual(argv[1], "https://www.youtube.com/watch?v=-pCf3DjsEBg")
+        self.assertEqual(argv[2:], ["dQw4w9WgXcQ", "--out", "c", "--force", "--playlist"])
+        args = ap.parse_args(argv)
+        self.assertEqual(len(args.inputs), 2)
+        for parser in [a for a in ap._actions if hasattr(a, "choices") and isinstance(a.choices, dict)][0].choices.values():
+            for option in parser._option_string_actions:
+                self.assertEqual(cli._protect_ids([option], ap), [option])
 
 
 class Repo(unittest.TestCase):
