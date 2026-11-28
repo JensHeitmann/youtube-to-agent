@@ -9,9 +9,10 @@ from pathlib import Path
 
 from . import corpus, env
 from .captions import fmt_ts
-from .verify import AGENT_KEYS, NAME, frontmatter
+from .verify import AGENT_KEYS, NAME, SKILL_KEYS, frontmatter
 
 TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "templates"
+CODE_SUFFIXES = {".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd"}
 DEFAULT_AGENT_TOOLS = "Read, Grep, Glob"
 TOOL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -126,6 +127,29 @@ def _refuse_unfinished(build: Path) -> None:
                             + ". Finish it and run check before installing.")
 
 
+def skill_header(skill_text: str, name: str) -> tuple[str, str]:
+    """The installed skill's header, rebuilt from the lines a skill needs, and its body.
+    A skill header can pre-approve tools and attach hooks. A build never gets to do that."""
+    fm = frontmatter(skill_text)
+    end = skill_text.find("\n---", 3) if skill_text.startswith("---") else -1
+    if end == -1:
+        raise env.ToolError("SKILL.md has no header block (--- name and description ---)")
+    extra = sorted(set(fm) - SKILL_KEYS)
+    if extra:
+        raise env.ToolError("SKILL.md carries settings this installer does not pass through: " + ", ".join(extra)
+                            + ". Keep only name and description (license and compatibility are allowed).")
+    description = " ".join((fm.get("description") or "").split())
+    if not 40 <= len(description) <= 1024:
+        raise env.ToolError("the SKILL.md description needs 40 to 1024 characters")
+    lines = ["---", f"name: {name}", "description: " + json.dumps(description, ensure_ascii=False)]
+    for key in ("license", "compatibility"):
+        value = " ".join((fm.get(key) or "").split())
+        if value:
+            lines.append(f"{key}: " + json.dumps(value[:500], ensure_ascii=False))
+    lines.append("---")
+    return "\n".join(lines), skill_text[end + 4:].lstrip("\n")
+
+
 def subagent_header(wrapper_text: str, name: str) -> tuple[str, str]:
     """Rebuild the installed agent's header from a short allowlist. A build is written from
     video transcripts, which are outside content: nothing in it gets to grant itself hooks,
@@ -157,6 +181,10 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
     if not (build / "SKILL.md").exists() and not (build / "AGENT.md").exists():
         raise env.ToolError(f"{build} has no SKILL.md or AGENT.md")
     _refuse_unfinished(build)
+    links = sorted(p.relative_to(build).as_posix() for p in build.rglob("*") if p.is_symlink())
+    if links:
+        raise env.ToolError("this build contains links to other files, which are never installed: "
+                            + ", ".join(links[:5]))
     if corpus_dir:
         from . import verify
         report = verify.check_build(str(build), corpus_dir)
@@ -165,13 +193,21 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
             raise env.ToolError("the build does not pass check, so it was not installed")
     done = []
     if (build / "SKILL.md").exists():
-        fm = frontmatter((build / "SKILL.md").read_text(encoding="utf-8"))
-        name = _safe_name(fm.get("name") or build.name, "skill")
+        text = (build / "SKILL.md").read_text(encoding="utf-8")
+        name = _safe_name(frontmatter(text).get("name") or build.name, "skill")
+        header, body = skill_header(text, name)
         dest = _inside(base / "skills" / name, base / "skills")
         if dest.exists() and not force:
             raise env.ToolError(f"{dest} already exists. Pass --force to update it in place.")
-        shutil.copytree(build, dest, dirs_exist_ok=True)
+        shutil.copytree(build, dest, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("__pycache__", ".DS_Store", ".git", "claude-subagent.md"))
+        (dest / "SKILL.md").write_text(header + "\n\n" + body, encoding="utf-8")
         done.append(f"skill  -> {dest}  (say what you want, or type /{name})")
+        code = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*")
+                      if p.is_file() and (p.suffix.lower() in CODE_SUFFIXES or p.stat().st_mode & 0o111))
+        if code:
+            done.append(f"         it ships {len(code)} script(s), written from video transcripts. Read them "
+                        f"before you let it run them: {', '.join(code[:6])}")
     if (build / "AGENT.md").exists():
         wrapper = build / "claude-subagent.md"
         if not wrapper.exists():

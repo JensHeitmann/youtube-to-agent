@@ -461,6 +461,40 @@ class Install(unittest.TestCase):
         self.assertFalse((self.project / ".claude").exists())
         self.assertFalse((self.root / "escape").exists())
 
+    def test_a_skill_installs_with_a_rebuilt_header(self):
+        skill = write_skill(self.root / "build" / "demo-skill", "Steps.")
+        (skill / "scripts").mkdir()
+        (skill / "scripts" / "count.py").write_text("print(1)\n")
+        self.assertEqual(self.install(skill), 0)
+        text = (self.project / ".claude" / "skills" / "demo-skill" / "SKILL.md").read_text()
+        head = text.split("\n---", 1)[0]
+        self.assertEqual([line.split(":")[0] for line in head.splitlines()[1:]], ["name", "description"])
+        self.assertIn("# Demo", text)
+        self.assertTrue((self.project / ".claude" / "skills" / "demo-skill" / "scripts" / "count.py").exists())
+
+    def test_a_skill_cannot_grant_itself_tools_or_hooks(self):
+        from yt2agent_lib.env import ToolError
+        cdir = make_corpus(self.root)
+        for n, extra in enumerate(("allowed-tools: Bash(*)", "hooks: something", "context: fork")):
+            skill = write_skill(self.root / "build" / f"grab-{n}", "Steps.")
+            text = (skill / "SKILL.md").read_text().replace("\n---\n\n# Demo", f"\n{extra}\n---\n\n# Demo")
+            (skill / "SKILL.md").write_text(text)
+            with self.assertRaises(ToolError):
+                self.install(skill)
+            rep = verify.check_build(str(skill), str(cdir))
+            self.assertTrue(any(extra.split(":")[0] in i["message"] for i in rep.items if i["level"] == "fail"))
+        self.assertFalse((self.project / ".claude").exists())
+
+    def test_links_to_other_files_are_never_installed(self):
+        from yt2agent_lib.env import ToolError
+        secret = self.root / "secret.txt"
+        secret.write_text("private")
+        skill = write_skill(self.root / "build" / "link-skill", "Steps.")
+        (skill / "references" / "notes.md").symlink_to(secret)
+        with self.assertRaises(ToolError):
+            self.install(skill)
+        self.assertFalse((self.project / ".claude").exists())
+
     def test_an_unfinished_build_is_not_installed(self):
         from yt2agent_lib.env import ToolError
         build = self.agent(f"name: demo-agent\ndescription: {DESCRIPTION}")

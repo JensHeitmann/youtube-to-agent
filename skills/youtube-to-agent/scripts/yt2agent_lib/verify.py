@@ -16,8 +16,9 @@ from .captions import fmt_ts, parse_ts
 CITE = re.compile(r"\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]")
 ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]')
 ANY_QUOTE = re.compile(r'["“]([^"“”\n]{20,900})["”]')
-SPOKEN = re.compile(r'\b(says?|said|calls? it|called it|puts? it|tells? (?:us|you)|told (?:us|you)|states?|stated|'
-                    r'explains?|explained|warns?|warned|in (?:his|her|their) words)\b[^"“”\n]{0,24}["“]'
+# Third-person forms only: "he says", never the instruction "say".
+SPOKEN = re.compile(r'\b(says|said|calls it|called it|puts it|tells (?:us|you)|told (?:us|you)|states|stated|'
+                    r'explains|explained|warns|warned|in (?:his|her|their) words)\b[^"“”\n]{0,24}["“]'
                     r'([^"“”\n]{8,400})["”]', re.I)
 USER_SAYS = re.compile(r"\b(user|users|you|someone|they|people|person|reader|client|customer)\s+"
                        r"(?:\w+\s+){0,2}(says?|said|asks?|asked|types?|typed|writes?|wrote)\b", re.I)
@@ -32,6 +33,7 @@ SHINGLE = 12
 QUOTE_MAX = 40     # words in one attributed quote
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 AGENT_KEYS = {"name", "description", "tools", "model"}   # the only header lines an installed agent keeps
+SKILL_KEYS = {"name", "description", "license", "compatibility"}   # and an installed skill
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
 
 
@@ -322,6 +324,14 @@ def _check_skill(build: Path, text: str, rep: Report) -> None:
         good = False
     elif not re.search(r"\bwhen\b", desc, re.I):
         rep.warn("skill", "the description never says when to use the skill, so it will not trigger", "SKILL.md")
+    extra = sorted(set(fm) - SKILL_KEYS)
+    if extra:
+        rep.fail("skill", "the SKILL.md header may only set name and description (license and compatibility are "
+                          "allowed); remove: " + ", ".join(extra), "SKILL.md")
+        good = False
+    if any(p.is_symlink() for p in build.rglob("*")):
+        rep.fail("skill", "the build contains links to other files; a build carries its own files only")
+        good = False
     lines = text.count("\n") + 1
     if lines > 500:
         rep.fail("skill", f"SKILL.md is {lines} lines; keep it under 500 and move depth into references/", "SKILL.md")
