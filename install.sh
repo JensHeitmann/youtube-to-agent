@@ -64,8 +64,9 @@ is_our_skill() {  # a folder is only ever replaced or removed when it is this sk
   [ -f "$1/SKILL.md" ] && grep -q "^name: $SKILL\$" "$1/SKILL.md"
 }
 
-is_tool_home() {  # marked as ours, or set up by a version from before the marker file
+is_tool_home() {  # marked as ours, or made by a version from before the marker file
   [ -f "$1/.yt2agent-home" ] && return 0
+  is_our_skill "$1/src/skills/$SKILL" && return 0
   [ -f "$1/venv/pyvenv.cfg" ] && grep -q '"whisper_backend"' "$1/config.json" 2>/dev/null
 }
 

@@ -11,10 +11,9 @@ from pathlib import Path
 
 from . import corpus, env
 from .captions import fmt_ts
-from .verify import AGENT_KEYS, NAME, SKILL_KEYS, frontmatter
+from .verify import AGENT_KEYS, NAME, SKILL_KEYS, TEMPLATES, frontmatter
 from .verify import exact_file as _exact
 
-TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "templates"
 CODE_SUFFIXES = {".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd"}
 DEFAULT_AGENT_TOOLS = "Read, Grep, Glob"
 TOOL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
@@ -42,21 +41,9 @@ def sources_md(manifest: dict) -> str:
         lines.append(f"| {s['key']} | [{title}](https://www.youtube.com/watch?v={s['id']}) | "
                      f"{(s.get('channel') or '').replace('|', '/')} | {date} | {fmt_ts(s.get('duration') or 0)} | "
                      f"{s.get('transcript_source', '')} | {corpus.licence_label(s)} |")
-    lines += [
-        "",
-        "## What was left out, and why",
-        "",
-        "{{List the videos you saw but did not use (off topic, a repeat, a sales pitch, too old) and the reason. "
-        "Write 'Nothing was left out.' if that is true.}}",
-        "",
-        "## How far to trust this",
-        "",
-        "{{Two to four honest lines: how big the corpus is, whose point of view it is, what the sources gain from "
-        "saying what they say (a product, a course, a sponsor), what was heard but not seen, and what is your "
-        "inference, not the source's claim.}}",
-        "",
-    ]
-    return "\n".join(lines)
+    # The two sections a person writes come from a template file, so check knows their
+    # unfilled text by sight like every other template block.
+    return "\n".join(lines) + "\n\n" + (TEMPLATES / "SOURCES-NOTES.md").read_text(encoding="utf-8")
 
 
 def scaffold(kind: str, name: str, corpus_dir: str, out: str, title: str | None = None,

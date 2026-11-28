@@ -1045,8 +1045,9 @@ class Review(unittest.TestCase):
         old = os.environ.get("YT2AGENT_HOME")
         os.environ["YT2AGENT_HOME"] = str(self.root / "tool-home")
         try:
-            inside = [env.tool_env()["HF_HOME"]] + [env.uv_env()[k] for k in
-                                                    ("UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR", "PIP_CACHE_DIR")]
+            inside = [env.tool_env()["HF_HOME"], env.uv_env()["UV_PYTHON_INSTALL_DIR"]]
+            self.assertEqual((env.uv_env()["UV_NO_CACHE"], env.uv_env()["PIP_NO_CACHE_DIR"]), ("1", "1"),
+                             "no download cache is left anywhere")
         finally:
             if old is None:
                 del os.environ["YT2AGENT_HOME"]
@@ -1067,6 +1068,31 @@ class Review(unittest.TestCase):
         (project / "venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
         (project / "config.json").write_text("{}")
         self.assertFalse(env._is_tool_home(project))
+        downloaded = self.root / "no-setup-home" / "src" / "skills" / "youtube-to-agent"
+        downloaded.mkdir(parents=True)
+        (downloaded / "SKILL.md").write_text("---\nname: youtube-to-agent\ndescription: x\n---\n")
+        self.assertTrue(env._is_tool_home(self.root / "no-setup-home"), "a download from install.sh --no-setup")
+
+    def test_a_shipped_template_block_is_unfilled_wherever_it_sits(self):
+        shipped = sorted(verify.template_text())
+        self.assertTrue(any("\n" in block for block in shipped), "the block that runs over several lines is known")
+        block = next(b for b in shipped if "full output" in b.lower() or "cold test" in b.lower())
+        build = write_skill(self.root / "hidden-template", "A rule. [S1 0:08] [S2 0:04]")
+        (build / "references" / "example.md").write_text("```\n" + block + "\n```\n")
+        (build / "references" / "config.json").write_text('{"name": "{{NAME}}"}\n')
+        rep = verify.check_build(str(build), str(self.cdir))
+        where = [i["where"] for i in rep.items if i["check"] == "unfilled" and i["level"] == "fail"]
+        self.assertTrue(any(w.startswith("references/example.md") for w in where), rep.items)
+        self.assertTrue(any(w.startswith("references/config.json") for w in where), rep.items)
+        from yt2agent_lib import env
+        with self.assertRaises(env.ToolError):
+            scaffold.install(str(build), scope="project", project_dir=str(self.root / "project"))
+        for kind, main in (("agent", "AGENT.md"), ("skill", "SKILL.md")):
+            scaffold.scaffold(kind, f"fresh-{kind}", str(self.cdir), str(self.root / "build"))
+            fresh = self.root / "build" / f"fresh-{kind}"
+            for path in fresh.rglob("*.md"):
+                if "{{" in path.read_text():
+                    self.assertTrue(verify.leftovers(path, path.read_text()), f"{path.name} starts out unfilled")
 
     def test_a_slip_on_the_command_line_is_one_line_not_a_traceback(self):
         import contextlib

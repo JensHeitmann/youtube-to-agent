@@ -28,7 +28,8 @@ SPOKEN = re.compile(r'\b(says|said|calls it|called it|puts it|tells (?:us|you)|t
 USER_SAYS = re.compile(r"\b(user|users|you|someone|they|people|person|reader|client|customer)\s+"
                        r"(?:\w+\s+){0,2}(says?|said|asks?|asked|types?|typed|writes?|wrote)\b", re.I)
 # Template text nobody replaced. Upper case only for the note words: "Todo" is an ordinary word.
-BRACES = re.compile(r"\{\{[^}\n]*\}\}")
+BRACES = re.compile(r"\{\{[^{}]*\}\}")   # may run over several lines, as one template block does
+TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "templates"
 NOTE = re.compile(r"\bTODO\b|\bTBD\b|\bFIXME\b|\[[Ff]ill[^\]\n]*\]")
 FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.M | re.S)
 INLINE_CODE = re.compile(r"`[^`\n]+`")
@@ -77,18 +78,38 @@ def _blank(m) -> str:
     return " " * len(m.group(0))
 
 
+_shipped: set[str] | None = None
+
+
+def template_text() -> set[str]:
+    """Every {{...}} block the templates ship with."""
+    global _shipped
+    if _shipped is None:
+        _shipped = set()
+        for path in (TEMPLATES.rglob("*") if TEMPLATES.is_dir() else []):
+            if path.is_file():
+                _shipped.update(BRACES.findall(path.read_text(encoding="utf-8", errors="replace")))
+    return _shipped
+
+
 def leftovers(path: Path, text: str) -> list[tuple[int, str]]:
-    """Template text nobody replaced, as (position, text). In a prose file, anything inside a
-    code span or a fenced block is left alone: `{{ user.name }}` is ordinary template syntax
-    in half the languages a coding tutorial teaches. A video title is never template text."""
+    """Template text nobody replaced, as (position, text).
+
+    A block the templates ship with is unfilled wherever it sits: in any file, inside a code
+    fence or not. Any other {{...}} counts only in a prose file and outside code, because
+    `{{ user.name }}` is ordinary syntax in half the languages a coding tutorial teaches.
+    A video title is never template text."""
+    shipped = template_text()
+    found = {m.start(): m.group(0) for m in BRACES.finditer(text) if m.group(0) in shipped}
     scan = VIDEO_LINK.sub(_blank, text)
     prose = path.suffix.lower() in PROSE_SUFFIXES
     if prose:
         scan = INLINE_CODE.sub(_blank, FENCE.sub(_blank, scan))
-    found = [(m.start(), m.group(0)) for m in NOTE.finditer(scan)]
-    if prose:
-        found += [(m.start(), m.group(0)) for m in BRACES.finditer(scan)]
-    return sorted(found)
+        for m in BRACES.finditer(scan):
+            found.setdefault(m.start(), text[m.start():m.end()])
+    for m in NOTE.finditer(scan):
+        found.setdefault(m.start(), m.group(0))
+    return sorted(found.items())
 
 
 def read_build(build: Path) -> tuple[dict[Path, str], list[str]]:
@@ -265,7 +286,8 @@ def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
             if draft and path.name.lower() == "example.md":
                 example_pending += 1
                 continue
-            rep.fail("unfilled", f"template text left in place: {left[:60]} (code from the video goes in "
+            shown = " ".join(left.split())[:60]
+            rep.fail("unfilled", f"template text left in place: {shown} (code from the video goes in "
                                  "backticks)", f"{rel}:{_line(text, pos)}")
             clean = False
         for m in HOME_PATH.finditer(text):

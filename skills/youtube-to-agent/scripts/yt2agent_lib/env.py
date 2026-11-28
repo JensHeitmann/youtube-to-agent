@@ -6,7 +6,6 @@ Layout of the tool home (default ~/.yt2agent, override with YT2AGENT_HOME):
     bin/          bundled binaries (ffmpeg when the system has none, uv when setup fetched it)
     models/       the Whisper speech model, downloaded the first time a video has no captions
     python/       the Python that uv fetched for the environment, when it had to
-    cache/        uv's download cache
     config.json   what setup chose (Whisper backend and model, impersonation support)
 
 Nothing here needs an API key, and nothing is installed system-wide.
@@ -125,12 +124,12 @@ def tool_env() -> dict:
 
 
 def uv_env() -> dict:
-    """Environment for uv: the Python it fetches and the packages it downloads stay in the
-    tool home too."""
+    """Environment for uv: the Python it fetches stays in the tool home too, and it keeps no
+    download cache, which would otherwise sit somewhere else at more than a gigabyte."""
     env = tool_env()
     env["UV_PYTHON_INSTALL_DIR"] = str(home() / "python")
-    env["UV_CACHE_DIR"] = str(home() / "cache" / "uv")
-    env["PIP_CACHE_DIR"] = str(home() / "cache" / "pip")   # for the fallback without uv
+    env["UV_NO_CACHE"] = "1"
+    env["PIP_NO_CACHE_DIR"] = "1"   # for the fallback without uv
     return env
 
 
@@ -215,8 +214,14 @@ def _bootstrap_uv() -> str | None:
 
 
 def _is_tool_home(root: Path) -> bool:
-    """A folder set up by a version from before the marker file: it holds our own config
-    and our environment."""
+    """A folder made by a version from before the marker file: it holds our own config and
+    environment, or the installer's download of this repo (`install.sh --no-setup`)."""
+    try:
+        skill = (root / "src" / "skills" / "youtube-to-agent" / "SKILL.md").read_text(encoding="utf-8", errors="replace")
+        if "\nname: youtube-to-agent\n" in skill[:400]:
+            return True
+    except OSError:
+        pass
     try:
         cfg = json.loads((root / "config.json").read_text())
     except (OSError, ValueError):
