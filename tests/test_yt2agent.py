@@ -132,6 +132,17 @@ class Sources(unittest.TestCase):
         self.assertEqual(c("ytsearch5:cold email")["kind"], "search")
         self.assertEqual(c("https://example.com/video")["kind"], "other")
 
+    def test_an_id_that_is_not_an_id_never_becomes_a_folder(self):
+        for bad in ("https://www.youtube.com/watch?v=../../../etc", "https://youtu.be/..%2F..%2Fx",
+                    "https://www.youtube.com/watch?v=short", "https://youtu.be/dQw4w9WgXcQ.."):
+            self.assertEqual(sources.classify(bad)["kind"], "other", bad)
+        from yt2agent_lib import fetch
+        from yt2agent_lib.env import ToolError
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ToolError):
+                fetch.fetch_video(Path(tmp), {"sources": []}, "../../outside", "https://example.com")
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_channel_tab(self):
         self.assertEqual(sources.channel_tab_url("https://www.youtube.com/@x"), "https://www.youtube.com/@x/videos")
         self.assertEqual(sources.channel_tab_url("https://www.youtube.com/@x/shorts"),
@@ -253,6 +264,10 @@ class Check(unittest.TestCase):
         rep, items = self.levels(build)
         return [m for level, c, m in items if level == "fail" and c == check]
 
+    def check(self, body):
+        self.n = getattr(self, "n", 0) + 1
+        return verify.check_build(str(write_skill(self.root / f"probe-{self.n}", body)), str(self.cdir))
+
     def test_a_grounded_build_passes(self):
         build = write_skill(self.root / "good-skill", (
             'Send more: "volume beats cleverness every single time" ' + tag(self.cdir, "volume beats cleverness") + "\n\n"
@@ -283,6 +298,27 @@ class Check(unittest.TestCase):
         msgs = self.fails(build, "citation")
         self.assertTrue(any("not in the corpus" in m for m in msgs))
         self.assertTrue(any("past the end" in m for m in msgs))
+
+    def test_a_time_that_is_not_a_time_fails(self):
+        rep = self.check("A rule. [S1 0:99]")
+        self.assertTrue(any("not a real time" in i["message"] for i in rep.items if i["level"] == "fail"))
+
+    def test_words_put_in_a_speakers_mouth_are_flagged(self):
+        rep = self.check("He says \"keyframes are pure evil\" and moves on. A rule. " + tag(self.cdir, "volume beats cleverness"))
+        self.assertTrue(any("reads as a quote" in i["message"] for i in rep.items if i["level"] == "warn"))
+        rep = self.check("Use when the user says \"write a cold email\". A rule. " + tag(self.cdir, "volume beats cleverness"))
+        self.assertFalse(any("reads as a quote" in i["message"] for i in rep.items))
+
+    def test_draft_lets_the_example_file_wait_for_the_cold_test(self):
+        build = write_skill(self.root / "draft-skill", "A rule. " + tag(self.cdir, "volume beats cleverness"))
+        (build / "references" / "example.md").write_text("{{Paste the cold test here.}}\n")
+        self.assertTrue(verify.check_build(str(build), str(self.cdir)).failed)
+        rep = verify.check_build(str(build), str(self.cdir), draft=True)
+        self.assertFalse(rep.failed)
+        self.assertTrue(any(i["check"] == "unfilled" and i["level"] == "warn" for i in rep.items))
+        (build / "SKILL.md").write_text((build / "SKILL.md").read_text() + "\n{{still to write}}\n")
+        self.assertTrue(verify.check_build(str(build), str(self.cdir), draft=True).failed,
+                        "draft only excuses the example file")
 
     def test_no_citations_fails(self):
         build = write_skill(self.root / "no-cites", "Just trust me.")
@@ -356,6 +392,95 @@ class Scaffold(unittest.TestCase):
     def test_templates_have_no_stray_citations(self):
         for path in (SKILL / "assets" / "templates").rglob("*.md"):
             self.assertIsNone(verify.CITE.search(path.read_text()), f"{path.name} carries a tag the checker would count")
+
+
+AGENT_BODY = "# Demo agent\n\n## Prime directive\n\nOne fix.\n"
+DESCRIPTION = "Reviews cold emails against a tested method and returns the one fix that matters most."
+
+
+class Install(unittest.TestCase):
+    """Builds are written from video transcripts, so install treats them as outside content."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.project = self.root / "project"
+        self.project.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def agent(self, header: str, name: str = "demo-agent") -> Path:
+        build = self.root / "build" / name
+        build.mkdir(parents=True)
+        (build / "AGENT.md").write_text(AGENT_BODY)
+        (build / "claude-subagent.md").write_text("---\n" + header + "\n---\n\nbody\n")
+        return build
+
+    def install(self, build: Path, **kw) -> int:
+        return scaffold.install(str(build), scope="project", project_dir=str(self.project), **kw)
+
+    def test_an_agent_installs_with_a_rebuilt_header(self):
+        build = self.agent(f"name: demo-agent\ndescription: {DESCRIPTION}\ntools: Read, Grep\nmodel: inherit")
+        self.assertEqual(self.install(build), 0)
+        text = (self.project / ".claude" / "agents" / "demo-agent.md").read_text()
+        head = text.split("\n---", 1)[0]
+        self.assertEqual([line.split(":")[0] for line in head.splitlines()[1:]],
+                         ["name", "description", "tools", "model"])
+        self.assertIn("tools: Read, Grep", head)
+        self.assertIn("## Prime directive", text)
+
+    def test_read_only_tools_are_the_default(self):
+        build = self.agent(f"name: demo-agent\ndescription: {DESCRIPTION}")
+        self.install(build)
+        text = (self.project / ".claude" / "agents" / "demo-agent.md").read_text()
+        self.assertIn("tools: Read, Grep, Glob\n", text)
+        self.assertNotIn("Bash", text.split("\n---", 1)[0])
+
+    def test_extra_header_settings_are_refused(self):
+        from yt2agent_lib.env import ToolError
+        for extra in ("permissionMode: bypassPermissions", "hooks: something", "mcpServers: x"):
+            build = self.agent(f"name: demo-agent\ndescription: {DESCRIPTION}\n{extra}",
+                               name="demo-" + extra.split(":")[0].lower())
+            with self.assertRaises(ToolError):
+                self.install(build)
+        self.assertFalse((self.project / ".claude").exists())
+
+    def test_a_name_cannot_walk_out_of_the_folder(self):
+        from yt2agent_lib.env import ToolError
+        for bad in ("../../escape", "/tmp/escape", "a/b", "Has Spaces"):
+            build = self.agent(f"name: {bad}\ndescription: {DESCRIPTION}", name="n" + str(abs(hash(bad))))
+            with self.assertRaises(ToolError):
+                self.install(build)
+            skill = self.root / "build" / ("s" + str(abs(hash(bad))))
+            write_skill(skill, "Steps.")
+            text = (skill / "SKILL.md").read_text().replace("name: " + skill.name, "name: " + bad)
+            (skill / "SKILL.md").write_text(text)
+            with self.assertRaises(ToolError):
+                self.install(skill)
+        self.assertFalse((self.project / ".claude").exists())
+        self.assertFalse((self.root / "escape").exists())
+
+    def test_an_unfinished_build_is_not_installed(self):
+        from yt2agent_lib.env import ToolError
+        build = self.agent(f"name: demo-agent\ndescription: {DESCRIPTION}")
+        (build / "EXAMPLE.md").write_text("{{Paste the cold test here.}}\n")
+        with self.assertRaises(ToolError):
+            self.install(build)
+
+    def test_install_with_a_corpus_runs_check_first(self):
+        from yt2agent_lib.env import ToolError
+        cdir = make_corpus(self.root)
+        skill = write_skill(self.root / "build" / "demo-skill", 'They say "this was never said at all in any video". ' + "[S1 0:30]")
+        with self.assertRaises(ToolError):
+            self.install(skill, corpus_dir=str(cdir))
+        self.assertFalse((self.project / ".claude").exists())
+
+    def test_check_flags_extra_header_settings(self):
+        cdir = make_corpus(self.root)
+        build = self.agent(f"name: demo-agent\ndescription: {DESCRIPTION}\npermissionMode: bypassPermissions")
+        rep = verify.check_build(str(build), str(cdir))
+        self.assertTrue(any("permissionMode" in i["message"] for i in rep.items if i["level"] == "fail"))
 
 
 class Cli(unittest.TestCase):

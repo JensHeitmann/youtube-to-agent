@@ -16,6 +16,11 @@ from .captions import fmt_ts, parse_ts
 CITE = re.compile(r"\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]")
 ATTRIBUTED = re.compile(r'["“]([^"“”\n]{4,900})["”][\s.,;:)*_]{0,6}\[(S\d+)\s+(\d{1,2}(?::\d{2}){1,2})\]')
 ANY_QUOTE = re.compile(r'["“]([^"“”\n]{20,900})["”]')
+SPOKEN = re.compile(r'\b(says?|said|calls? it|called it|puts? it|tells? (?:us|you)|told (?:us|you)|states?|stated|'
+                    r'explains?|explained|warns?|warned|in (?:his|her|their) words)\b[^"“”\n]{0,24}["“]'
+                    r'([^"“”\n]{8,400})["”]', re.I)
+USER_SAYS = re.compile(r"\b(user|users|you|someone|they|people|person|reader|client|customer)\s+"
+                       r"(?:\w+\s+){0,2}(says?|said|asks?|asked|types?|typed|writes?|wrote)\b", re.I)
 PLACEHOLDER = re.compile(r"\{\{[^}\n]*\}\}|\bTODO\b|\bTBD\b|\bFIXME\b|\[fill[^\]]*\]", re.I)
 HOME_PATH = re.compile(r"(/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|[A-Z]:\\Users\\[^\\\s]+\\)")
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
@@ -26,12 +31,14 @@ COPY_RUN = 40      # words: the longest verbatim run a build may carry
 SHINGLE = 12
 QUOTE_MAX = 40     # words in one attributed quote
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+AGENT_KEYS = {"name", "description", "tools", "model"}   # the only header lines an installed agent keeps
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".py", ".sh", ".toml"}
 
 
 class Report:
     def __init__(self):
         self.items: list[dict] = []
+        self.draft = False
 
     def add(self, level: str, check: str, message: str, where: str = ""):
         self.items.append({"level": level, "check": check, "message": message, "where": where})
@@ -90,10 +97,19 @@ def _parts(quote: str) -> list[list[str]]:
     return [w for w in (corpus.norm_words(p) for p in pieces) if w]
 
 
-def check_build(build_dir: str, corpus_dir: str) -> Report:
+def _bad_time(stamp: str) -> bool:
+    """9:99 and 1:75:00 are not times."""
+    parts = stamp.split(":")
+    return any(int(p) > 59 for p in parts[1:])
+
+
+def check_build(build_dir: str, corpus_dir: str, draft: bool = False) -> Report:
+    """draft=True is for the pass before the cold test: template text still in the example
+    file is a warning, because that file is written from the cold test."""
     build = Path(build_dir).expanduser()
     root = Path(corpus_dir).expanduser()
     rep = Report()
+    rep.draft = draft
     if not build.is_dir():
         rep.fail("structure", f"{build} is not a folder")
         return rep
@@ -133,9 +149,13 @@ def check_build(build_dir: str, corpus_dir: str) -> Report:
 
     # ---- leftovers, private paths, secrets
     clean = True
+    example_pending = 0
     for path, text in texts.items():
         rel = str(path.relative_to(build))
         for m in PLACEHOLDER.finditer(text):
+            if draft and path.name.lower() == "example.md":
+                example_pending += 1
+                continue
             rep.fail("unfilled", f"template text left in place: {m.group(0)[:60]}", f"{rel}:{_line(text, m.start())}")
             clean = False
         for m in HOME_PATH.finditer(text):
@@ -144,8 +164,19 @@ def check_build(build_dir: str, corpus_dir: str) -> Report:
         for m in SECRET.finditer(text):
             rep.fail("secret", "something shaped like an API key or private key", f"{rel}:{_line(text, m.start())}")
             clean = False
+    if example_pending:
+        rep.warn("unfilled", "the example file still holds its template text. Fill it from the cold test, then "
+                             "run check again without --draft")
     if clean:
         rep.ok("clean", "no template leftovers, home-folder paths or secrets")
+
+    # ---- a core that moved on after it was copied into the build
+    core_copy = next((p for p in (build / "knowledge" / "CORE.md", build / "references" / "core.md") if p.exists()), None)
+    core_work = root.parent / "CORE.md"
+    if core_copy and core_work.is_file() and core_work.read_text(encoding="utf-8", errors="replace").strip() != \
+            core_copy.read_text(encoding="utf-8", errors="replace").strip():
+        rep.warn("core", f"{core_copy.relative_to(build)} differs from {core_work.name} in the work folder. The "
+                         "build carries its own copy: make sure the copy in the build is the one you mean")
 
     # ---- citations
     cited: dict[str, int] = {}
@@ -157,6 +188,10 @@ def check_build(build_dir: str, corpus_dir: str) -> Report:
             if key not in srcs:
                 rep.fail("citation", f"[{key} {stamp}] points at a source that is not in the corpus",
                          f"{rel}:{_line(text, m.start())}")
+                bad += 1
+                continue
+            if _bad_time(stamp):
+                rep.fail("citation", f"[{key} {stamp}] is not a real time", f"{rel}:{_line(text, m.start())}")
                 bad += 1
                 continue
             limit = (srcs[key].get("duration") or 0) + 5
@@ -171,7 +206,7 @@ def check_build(build_dir: str, corpus_dir: str) -> Report:
         rep.fail("citation", "no citations at all: every principle, step and number needs a [S1 m:ss] tag in the "
                              "core or the depth files")
     elif not bad:
-        rep.ok("citation", f"{total} citations, all resolve")
+        rep.ok("citation", f"{total} citations, each pointing at a real source and a time inside its video")
     for key in srcs:
         if key not in cited and total:
             rep.warn("citation", f"{key} is never cited: is it used, or should SOURCES.md list it as left out?")
@@ -220,6 +255,15 @@ def check_build(build_dir: str, corpus_dir: str) -> Report:
             words = corpus.norm_words(m.group(1))
             if len(words) >= 8 and any(_contains(w, words) for w in words_by_key.values()):
                 rep.warn("quote", f'"{m.group(1)[:60]}..." is the source\'s wording with no citation: add [S? m:ss]',
+                         f"{rel}:{_line(text, m.start())}")
+        # words put in a speaker's mouth with no tag: "He says "..."" with nothing after it
+        for m in SPOKEN.finditer(text):
+            if any(a <= m.start(2) < b for a, b in spans) or USER_SAYS.search(text[max(0, m.start() - 30):m.start(2)]):
+                continue
+            words = corpus.norm_words(m.group(2))
+            if len(words) >= 3 and not any(_contains(w, words) for w in words_by_key.values()):
+                rep.warn("quote", f'"{m.group(2)[:60]}" reads as a quote from a source but has no tag and is not in '
+                                  "any transcript: add the tag and the exact words, or drop the quote marks",
                          f"{rel}:{_line(text, m.start())}")
     if checked and not wrong:
         rep.ok("quote", f"{checked} quotes match the transcripts word for word")
@@ -317,6 +361,14 @@ def _check_agent(build: Path, text: str, rep: Report) -> None:
             rep.fail("agent", "claude-subagent.md needs a hyphenated name and a description of 40+ characters",
                      "claude-subagent.md")
             good = False
+        extra = sorted(set(fm) - AGENT_KEYS)
+        if extra:
+            rep.fail("agent", "claude-subagent.md may only set name, description, tools and model; remove: "
+                     + ", ".join(extra), "claude-subagent.md")
+            good = False
+        if "Bash" in [t.strip() for t in fm.get("tools", "").split(",")]:
+            rep.warn("agent", "this agent may run shell commands (Bash on its tools line). Keep that only if "
+                              "its job needs it", "claude-subagent.md")
     if not (build / "EXAMPLE.md").exists():
         rep.warn("agent", "no EXAMPLE.md: an agent without a worked session is untested")
     if good:
@@ -339,5 +391,9 @@ def print_report(rep: Report, as_json: bool = False) -> int:
                 print(f"[{tags[level]}] {item['check']}: {item['message']}{where}")
     fails = sum(1 for i in rep.items if i["level"] == "fail")
     warns = sum(1 for i in rep.items if i["level"] == "warn")
-    print(f"\n{'FAILED' if fails else 'PASSED'}: {fails} failure(s), {warns} warning(s)")
+    draft = " as a draft (run it once more without --draft after the cold test)" if getattr(rep, "draft", False) else ""
+    print(f"\n{'FAILED' if fails else 'PASSED' + draft}: {fails} failure(s), {warns} warning(s)")
+    if not fails:
+        print("check confirms that quotes are real and tags point somewhere. Whether a tagged moment supports the "
+              "claim beside it is for the cold test and the reviewer.")
     return 1 if fails else 0

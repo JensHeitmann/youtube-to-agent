@@ -21,7 +21,12 @@ STOP = set("""a an and are as at be been but by can could did do does for from h
 into is it its just like me my no not of on or our she so some than that the their them then there these they this
 to too up us was we were what when which who will with would you your yeah okay ok going gonna really very also
 because about all one out get got right now here kind sort thing things actually basically literally um uh know
-think want make see say said way lot little bit much more""".split())
+think want make see say said way lot little bit much more i'm im it's its that's thats you're youre we're were
+they're don't dont won't wont can't cant didn't didnt doesn't doesnt isn't isnt i'll ill you'll youll we'll i've
+ive you've youve let's lets there's theres here's heres what's whats go goes went come comes came take takes
+took put give gives look looks looking talk talking mean means guys guy stuff well just even still maybe
+probably always never every any each both again back down over off through before after while where why
+pretty quite""".split())
 
 
 def norm_words(text: str) -> list[str]:
@@ -71,6 +76,14 @@ def ready(manifest: dict) -> list[dict]:
     return [s for s in manifest["sources"] if s.get("status") == "ok"]
 
 
+def licence_label(src: dict) -> str:
+    """Short form of what YouTube reports. Most videos carry the standard licence, which says nothing."""
+    text = (src.get("license") or "").strip()
+    if not text:
+        return "standard"
+    return "CC BY" if "creative commons" in text.lower() else text.replace("|", "/")
+
+
 def source_map(manifest: dict) -> str:
     srcs = manifest["sources"]
     ok = ready(manifest)
@@ -87,8 +100,8 @@ def source_map(manifest: dict) -> str:
         f"- Transcripts from: {', '.join(f'{k} ({v})' for k, v in kinds.most_common()) or 'none yet'}",
         f"- Refresh: `yt2agent fetch {' '.join(s['id'] for s in srcs)} --out <this folder> --force`",
         "",
-        "| Key | Title | Channel | Published | Length | Words | Transcript | Notes |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Key | Title | Channel | Published | Length | Words | Transcript | Licence | Notes |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for s in srcs:
         date = s.get("upload_date") or ""
@@ -100,7 +113,8 @@ def source_map(manifest: dict) -> str:
         title = (s.get("title") or s["id"]).replace("|", "/")
         lines.append(
             f"| {s['key']} | [{title}]({s.get('url', '')}) | {(s.get('channel') or '').replace('|', '/')} | {date} | "
-            f"{fmt_ts(s.get('duration') or 0)} | {s.get('words') or 0:,} | {s.get('transcript_source', '')} | {notes} |")
+            f"{fmt_ts(s.get('duration') or 0)} | {s.get('words') or 0:,} | {s.get('transcript_source', '')} | "
+            f"{licence_label(s)} | {notes} |")
     excluded = manifest.get("excluded") or []
     if excluded:
         lines += ["", "## Left out", "", "| Video | Why |", "|---|---|"]
@@ -140,7 +154,13 @@ def find(corpus_dir, manifest: dict, phrase: str, regex: bool = False, context: 
                 j += n
             else:
                 j += 1
-    return hits
+    # Rolling auto-captions repeat a line a second or two later. Count one saying once.
+    out: list[dict] = []
+    for hit in hits:
+        if out and out[-1]["key"] == hit["key"] and 0 <= hit["start"] - out[-1]["start"] < 4:
+            continue
+        out.append(hit)
+    return out
 
 
 def _hit(src: dict, segs: list[dict], i: int, context: int) -> dict:

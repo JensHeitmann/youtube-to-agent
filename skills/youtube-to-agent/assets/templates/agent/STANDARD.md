@@ -11,13 +11,15 @@
 | 1 | {{the lever the sources check first}} | {{...}} | {{framework name [S? m:ss]}} | {{...}} | {{...}} |
 | 2 | {{...}} | {{...}} | {{...}} | {{...}} | {{...}} |
 
-{{Five to ten lines, in the order the sources themselves diagnose. The order is the most important decision in this file: take it from the corpus.}}
+{{The lines, in the order the sources themselves diagnose. If the sources have their own list, use all of it at its real length. Otherwise five to ten. The order is the most important decision in this file: take it from the corpus.}}
+
+{{One line on whose rule this is. If the sources state how they rank or grade, write their rule here with its tag and delete the leverage rule above. If they do not, write: "The order is the sources'. Using it to pick the one fix is the builder's rule."}}
 
 **Producing the verdict**
 
 1. Score every line with a one-line reason and the number or mechanism behind it.
 2. Name the binding constraint: the highest `weak`, or failing that the weakest `ok`.
-3. Give the overall grade under the leverage rule, and say which line capped it.
+3. Give the verdict under the leverage rule, and say which line capped it. {{Use named grades only if the sources do.}}
 4. Give the one fix for the constraint, with the rewrite or the next action.
 
 **Scoring discipline**

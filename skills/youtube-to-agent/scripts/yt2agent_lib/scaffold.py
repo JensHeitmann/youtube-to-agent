@@ -1,6 +1,7 @@
 """Start a build from the templates, and install a finished one."""
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import time
@@ -8,9 +9,12 @@ from pathlib import Path
 
 from . import corpus, env
 from .captions import fmt_ts
-from .verify import NAME, frontmatter
+from .verify import AGENT_KEYS, NAME, frontmatter
 
 TEMPLATES = Path(__file__).resolve().parent.parent.parent / "assets" / "templates"
+DEFAULT_AGENT_TOOLS = "Read, Grep, Glob"
+TOOL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+MODEL_NAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 def sources_md(manifest: dict) -> str:
@@ -24,8 +28,8 @@ def sources_md(manifest: dict) -> str:
         "Every principle, step and number in this build carries a tag in square brackets: the source key, then "
         "the minute it comes from. Transcripts are not included; follow the links.",
         "",
-        "| Key | Video | Channel | Published | Length | Transcript |",
-        "|---|---|---|---|---|---|",
+        "| Key | Video | Channel | Published | Length | Transcript | Licence |",
+        "|---|---|---|---|---|---|---|",
     ]
     for s in ok:
         date = s.get("upload_date") or ""
@@ -33,7 +37,7 @@ def sources_md(manifest: dict) -> str:
         title = (s.get("title") or s["id"]).replace("|", "/")
         lines.append(f"| {s['key']} | [{title}](https://www.youtube.com/watch?v={s['id']}) | "
                      f"{(s.get('channel') or '').replace('|', '/')} | {date} | {fmt_ts(s.get('duration') or 0)} | "
-                     f"{s.get('transcript_source', '')} |")
+                     f"{s.get('transcript_source', '')} | {corpus.licence_label(s)} |")
     lines += [
         "",
         "## What was left out, and why",
@@ -100,14 +104,70 @@ def scaffold(kind: str, name: str, corpus_dir: str, out: str, title: str | None 
     return 0
 
 
-def install(build_dir: str, scope: str = "user", force: bool = False, project_dir: str = ".") -> int:
+def _safe_name(name: str, what: str) -> str:
+    """The name becomes a folder or file name under .claude, so it has to be a plain slug."""
+    if not NAME.match(name or "") or len(name) > 64:
+        raise env.ToolError(f"the {what} name {name!r} is not lowercase words joined by hyphens (64 characters "
+                            "at most). Fix the name in its header, then install again.")
+    return name
+
+
+def _inside(dest: Path, parent: Path) -> Path:
+    if parent.resolve() not in dest.resolve().parents:
+        raise env.ToolError(f"refusing to write outside {parent}")
+    return dest
+
+
+def _refuse_unfinished(build: Path) -> None:
+    left = [p.relative_to(build).as_posix() for p in sorted(build.rglob("*.md"))
+            if "{{" in p.read_text(encoding="utf-8", errors="replace")]
+    if left:
+        raise env.ToolError("this build still has unfilled {{...}} template text in: " + ", ".join(left)
+                            + ". Finish it and run check before installing.")
+
+
+def subagent_header(wrapper_text: str, name: str) -> tuple[str, str]:
+    """Rebuild the installed agent's header from a short allowlist. A build is written from
+    video transcripts, which are outside content: nothing in it gets to grant itself hooks,
+    a permission mode or extra tools beyond the ones named on its own `tools` line."""
+    fm = frontmatter(wrapper_text)
+    extra = sorted(set(fm) - AGENT_KEYS)
+    if extra:
+        raise env.ToolError("claude-subagent.md carries settings this installer does not pass through: "
+                            + ", ".join(extra) + ". Keep only name, description, tools and model.")
+    description = " ".join((fm.get("description") or "").split())
+    if len(description) < 40:
+        raise env.ToolError("claude-subagent.md needs a description of 40+ characters")
+    tools = [t.strip() for t in (fm.get("tools") or DEFAULT_AGENT_TOOLS).split(",") if t.strip()]
+    bad = [t for t in tools if not TOOL_NAME.match(t)]
+    if bad:
+        raise env.ToolError("claude-subagent.md lists tool names that do not look like tool names: " + ", ".join(bad))
+    model = fm.get("model") or "inherit"
+    if not MODEL_NAME.match(model):
+        raise env.ToolError(f"claude-subagent.md has an odd model value: {model!r}")
+    header = "\n".join(["---", f"name: {name}", "description: " + json.dumps(description, ensure_ascii=False),
+                        "tools: " + ", ".join(tools), f"model: {model}", "---"])
+    return header, ", ".join(tools)
+
+
+def install(build_dir: str, scope: str = "user", force: bool = False, project_dir: str = ".",
+            corpus_dir: str | None = None) -> int:
     build = Path(build_dir).expanduser().resolve()
     base = Path.home() / ".claude" if scope == "user" else Path(project_dir).expanduser().resolve() / ".claude"
+    if not (build / "SKILL.md").exists() and not (build / "AGENT.md").exists():
+        raise env.ToolError(f"{build} has no SKILL.md or AGENT.md")
+    _refuse_unfinished(build)
+    if corpus_dir:
+        from . import verify
+        report = verify.check_build(str(build), corpus_dir)
+        if report.failed:
+            verify.print_report(report)
+            raise env.ToolError("the build does not pass check, so it was not installed")
     done = []
     if (build / "SKILL.md").exists():
         fm = frontmatter((build / "SKILL.md").read_text(encoding="utf-8"))
-        name = fm.get("name") or build.name
-        dest = base / "skills" / name
+        name = _safe_name(fm.get("name") or build.name, "skill")
+        dest = _inside(base / "skills" / name, base / "skills")
         if dest.exists() and not force:
             raise env.ToolError(f"{dest} already exists. Pass --force to update it in place.")
         shutil.copytree(build, dest, dirs_exist_ok=True)
@@ -118,24 +178,22 @@ def install(build_dir: str, scope: str = "user", force: bool = False, project_di
             raise env.ToolError("this agent has no claude-subagent.md. Paste AGENT.md as a system prompt instead, "
                                 "or add the wrapper from the template.")
         head = wrapper.read_text(encoding="utf-8")
-        fm = frontmatter(head)
-        name = fm.get("name") or build.name
-        end = head.find("\n---", 3)
-        front = head[:end + 4] if end != -1 else f"---\nname: {name}\ndescription: {name}\n---"
+        name = _safe_name(frontmatter(head).get("name") or build.name, "agent")
+        front, tools = subagent_header(head, name)
         body = re.sub(r"^\s+", "", (build / "AGENT.md").read_text(encoding="utf-8"))
         depth = [p.name for p in (build / "knowledge").glob("*.md")] if (build / "knowledge").is_dir() else []
         pointer = (f"\n\n---\n\nDepth files, read only when a task needs the detail: `{build}/knowledge/` "
                    f"({', '.join(sorted(depth)) or 'none'}), `{build}/STANDARD.md`, `{build}/EXAMPLE.md`, "
                    f"`{build}/SOURCES.md`. Everything needed to run a session is above.\n")
-        dest = base / "agents" / f"{name}.md"
+        dest = _inside(base / "agents" / f"{name}.md", base / "agents")
         if dest.exists() and not force:
             raise env.ToolError(f"{dest} already exists. Pass --force to replace it.")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(front + "\n\n" + body.rstrip() + pointer, encoding="utf-8")
         done.append(f"agent  -> {dest}  (ask for the {name} agent by name; keep {build} where it is, "
                     "the agent reads its depth files from there)")
-    if not done:
-        raise env.ToolError(f"{build} has no SKILL.md or AGENT.md")
+        done.append(f"         tools it may use: {tools}. Read the file before you rely on it: it was written "
+                    "from video transcripts.")
     print("Installed:")
     for line in done:
         print("  " + line)

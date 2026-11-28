@@ -79,11 +79,17 @@ The standard is what makes the output worth trusting. Without one the agent has 
 **Rubric (advisory).** Four parts:
 
 1. The leverage rule: score from the top; a `weak` on a higher line caps the verdict whatever sits below; a `strong` on a higher line outweighs weakness below.
-2. Five to ten dimensions in the order the sources themselves diagnose. Each with its question, the source lens, and what strong and weak look like.
+2. The dimensions, in the order the sources themselves diagnose. Each with its question, the source lens, and what strong and weak look like. If the sources have their own list, use it at its real length: thirteen principles stay thirteen. Five to ten is the guide only when you assemble the lines yourself.
 3. How to produce the verdict: score each line with a reason, name the binding constraint (the highest `weak`), state the grade and what capped it, give one fix with the rewrite.
 4. Scoring discipline: no number or mechanism, no `strong`. One constraint, not a list.
 
 Define the overall grade explicitly. "Grade B" means nothing until the file says how the lines combine.
+
+**Whose rule is it?** The dimensions, their order and their thresholds come from the sources. The frame around them (score from the top, name one constraint, give one fix) comes from this template, because an agent needs some way to turn a list into a decision. Keep the two apart:
+
+- If the sources state how they rank or grade, their rule replaces the template's, tagged.
+- If they do not, keep the template's frame and say so in one line in the standard and in `SOURCES.md`: "The order is the sources'. Using it to pick the one fix is the builder's rule."
+- Do not invent a grading scale with named levels unless the sources use one. A verdict of "fix this first" needs no letter grade.
 
 **Quality bar (execution).** Five to nine checks, each `pass`, `weak` or `fail`, with the ones marked (must) blocking handoff. Objective enough that a stranger holding the output and the table reaches your grades.
 

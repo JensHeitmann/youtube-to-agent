@@ -130,6 +130,8 @@ def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> t
 
 def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str = "en", whisper: str = "auto",
                 model: str | None = None, force: bool = False) -> dict:
+    if not sources.VIDEO_ID.match(vid or ""):
+        raise env.ToolError(f"{vid!r} is not a YouTube video id")
     key = corpus.key_for(manifest, vid)
     rel = f"sources/{key}-{vid}"
     folder = corpus_dir / rel
@@ -344,9 +346,13 @@ def run(inputs: list[str], out: str, lang: str = "en", whisper: str = "auto", mo
     _say(f"Corpus: {len(ok)} sources ready, {hours:.1f} hours, {words:,} words. Map: {corpus_dir / 'SOURCE-MAP.md'}")
     for note in notes:
         _say(f"Note: {note}")
+    flagged = 0
     for s in ok:
         for flag in s.get("flags") or []:
             _say(f"Check {s['key']}: {flag}")
+            flagged += 1
+    if ok and not flagged:
+        _say("Checks: nothing flagged (no low-speech, translated or repeated sources).")
     if failed:
         _say(f"{len(failed)} not fetched: " + ", ".join(f"{s['key']} ({s['status']})" for s in failed))
     if stopped:

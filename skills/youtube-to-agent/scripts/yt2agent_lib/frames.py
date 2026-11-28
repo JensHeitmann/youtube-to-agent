@@ -92,6 +92,16 @@ def _download_video(folder: Path, url: str, height: int) -> Path:
     return found[0]
 
 
+def _video_height(ffmpeg: str, video: Path) -> int:
+    """The height of the file we actually got, read from ffmpeg's own description of it."""
+    try:
+        r = env.run([ffmpeg, "-hide_banner", "-i", str(video)], timeout=60, env=env.tool_env())
+    except (OSError, subprocess.TimeoutExpired):
+        return 0
+    m = re.search(r"Video:.*?\b(\d{3,5})x(\d{3,5})\b", r.stderr or "")
+    return int(m.group(2)) if m else 0
+
+
 def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = False, overview: bool = False,
         max_frames: int = 24, height: int = 720, keep_media: bool = False, sheets: int | None = None) -> int:
     root = Path(corpus_dir).expanduser()
@@ -110,6 +120,10 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
 
     print(f"Downloading {src['key']} at up to {height}p for frames ...", flush=True)
     video = _download_video(folder, src["url"], height)
+    got = _video_height(ffmpeg, video)
+    if got and got < height * 0.9:
+        print(f"Note: this video only goes up to {got}p, so stills are {got}p, not {height}p.", flush=True)
+    still_width = 1280 if height <= 720 else 1920 if height <= 1080 else 3840
     rows: list[dict] = []
     sheet_lines: list[str] = []
     try:
@@ -119,18 +133,30 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
             interval = max(2.0, duration / cells)
             for old in out.glob("overview-*.jpg"):
                 old.unlink()
-            cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
-                   "-vf", f"fps=1/{interval:.3f},scale=320:-2,tile=6x6", "-frames:v", str(count), "-q:v", "4",
-                   str(out / "overview-%d.jpg")]
-            r = env.run(cmd, timeout=3600, env=env.tool_env())
-            made = sorted(out.glob("overview-*.jpg"))
+            # Each thumbnail carries its own time in the corner when this ffmpeg can draw text.
+            stamp = ("drawtext=text='%{pts\\:hms}':x=4:y=h-th-4:fontsize=15:fontcolor=white:box=1:"
+                     "boxcolor=black@0.65:boxborderw=3,")
+            stamped = True
+            for label in (stamp, ""):
+                cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
+                       "-vf", f"fps=1/{interval:.3f},scale=320:-2,{label}tile=6x6", "-frames:v", str(count),
+                       "-q:v", "4", str(out / "overview-%d.jpg")]
+                r = env.run(cmd, timeout=3600, env=env.tool_env())
+                made = sorted(out.glob("overview-*.jpg"))
+                if r.returncode == 0 and made:
+                    break
+                stamped = False
             if r.returncode != 0 or not made:
                 raise env.ToolError("ffmpeg could not build the overview sheet:\n" + (r.stderr or "")[-400:])
             for i, sheet in enumerate(made):
                 first = i * 36 * interval
+                rows_of_times = [" | ".join(fmt_ts(first + (row * 6 + col) * interval) for col in range(6)
+                                            if first + (row * 6 + col) * interval <= duration)
+                                 for row in range(6)]
                 sheet_lines.append(
-                    f"- `{sheet.name}`: 6 x 6 thumbnails in reading order, one every {interval:.0f} s, "
-                    f"starting near {fmt_ts(first)}. Cell n is at about {fmt_ts(first)} + (n - 1) x {interval:.0f} s.")
+                    f"- `{sheet.name}`: 6 x 6 thumbnails in reading order, one every {interval:.0f} s"
+                    + (", each with its time in the corner" if stamped else "") + ". Times by row: "
+                    + "; ".join(f"row {n}: {t}" for n, t in enumerate(rows_of_times, 1) if t) + ".")
 
         wanted: list[dict] = []
         for raw in at or []:
@@ -146,7 +172,7 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
             t = min(max(0.0, w["time"]), max(0.0, duration - 0.5)) if duration else w["time"]
             name = _name(i, t)
             cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video),
-                   "-frames:v", "1", "-q:v", "3", "-vf", "scale='min(1280,iw)':-2", str(out / name)]
+                   "-frames:v", "1", "-q:v", "3", "-vf", f"scale='min({still_width},iw)':-2", str(out / name)]
             r = env.run(cmd, timeout=300, env=env.tool_env())
             if r.returncode == 0 and (out / name).exists():
                 rows.append({"file": name, "time": t, "why": w["why"], "said": w.get("text") or _said_at(segments, t)})
@@ -157,6 +183,7 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
     index_path = out / "frames.json"
     previous = json.loads(index_path.read_text()) if index_path.exists() else {"stills": [], "sheets": []}
     stills = previous["stills"] + rows
+    new_sheets = len(sheet_lines)
     sheet_lines = sheet_lines or previous.get("sheets", [])
     index_path.write_text(json.dumps({"stills": stills, "sheets": sheet_lines}, indent=2, ensure_ascii=False) + "\n")
     lines = [f"# Frames for {src['key']}: {src.get('title', '')}", "",
@@ -168,6 +195,7 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
         for row in stills:
             lines.append(f"| `{row['file']}` | {fmt_ts(row['time'])} | {row['why']} | {row['said'][:220].replace('|', '/')} |")
     (out / "INDEX.md").write_text("\n".join(lines) + "\n")
-    print(f"{src['key']}: {len(sheet_lines)} overview sheet(s), {len(rows)} new still(s) in {out}")
+    kept = f" ({len(sheet_lines)} overview sheet(s) from an earlier run kept)" if sheet_lines and not new_sheets else ""
+    print(f"{src['key']}: {new_sheets} new overview sheet(s), {len(rows)} new still(s) in {out}{kept}")
     print(f"Read {out / 'INDEX.md'} first, then open the images.")
     return 0

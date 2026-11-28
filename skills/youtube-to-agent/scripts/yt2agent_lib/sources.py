@@ -37,12 +37,15 @@ def classify(item: str) -> dict:
         return {"kind": "other", "url": item}
     q = parse_qs(u.query)
     path = u.path.rstrip("/")
+    vid = None
     if host == "youtu.be" and path.strip("/"):
         vid = path.strip("/").split("/")[0]
-        return {"kind": "video", "id": vid, "url": f"https://www.youtube.com/watch?v={vid}",
-                "playlist": q.get("list", [None])[0]}
-    if path == "/watch" and q.get("v"):
+    elif path == "/watch" and q.get("v"):
         vid = q["v"][0]
+    if vid is not None:
+        # The id becomes a folder name, so anything that is not a real video id is refused here.
+        if not VIDEO_ID.match(vid):
+            return {"kind": "other", "url": item}
         return {"kind": "video", "id": vid, "url": f"https://www.youtube.com/watch?v={vid}",
                 "playlist": q.get("list", [None])[0]}
     m = re.match(r"^/(shorts|live|embed|v)/([A-Za-z0-9_-]{11})", path)
@@ -88,7 +91,7 @@ def list_entries(url: str, limit: int = 200) -> dict:
     data = json.loads(r.stdout)
     entries = []
     for e in data.get("entries") or []:
-        if not e or not e.get("id") or e.get("ie_key") == "YoutubeTab":
+        if not e or e.get("ie_key") == "YoutubeTab" or not VIDEO_ID.match(str(e.get("id") or "")):
             continue
         ts = e.get("timestamp")
         date = e.get("upload_date")
@@ -101,7 +104,7 @@ def list_entries(url: str, limit: int = 200) -> dict:
             "duration": e.get("duration"),
             "views": e.get("view_count"),
             "date": date,
-            "url": e.get("url") or f"https://www.youtube.com/watch?v={e['id']}",
+            "url": f"https://www.youtube.com/watch?v={e['id']}",
         })
     return {"title": data.get("title") or "", "channel": data.get("channel") or data.get("uploader") or "",
             "url": url, "entries": entries}

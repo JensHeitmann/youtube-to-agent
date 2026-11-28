@@ -112,6 +112,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check", help="verify a build: quotes, citations, copied passages, leftovers")
     p.add_argument("build", help="the agent or skill folder")
     p.add_argument("--corpus", required=True)
+    p.add_argument("--draft", action="store_true",
+                   help="before the cold test: do not fail on the example file's unfilled template text")
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("install", help="install a finished build into Claude Code")
@@ -119,6 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scope", default="user", choices=["user", "project"],
                    help="user: every project (default). project: only the current folder")
     p.add_argument("--force", action="store_true", help="replace a build already installed under the same name")
+    p.add_argument("--corpus", help="the corpus folder: run check first and refuse to install a build that fails")
 
     p = sub.add_parser("listen", help="describe what a stretch of audio sounds like (needs Earshot)")
     p.add_argument("source", help="source key or video id")
@@ -233,10 +236,11 @@ def main(argv: list[str] | None = None) -> int:
             return scaffold.scaffold(args.kind, args.name, args.corpus, args.out, title=args.title, core=args.core)
         if args.cmd == "check":
             from . import verify
-            return verify.print_report(verify.check_build(args.build, args.corpus), as_json=args.json)
+            return verify.print_report(verify.check_build(args.build, args.corpus, draft=args.draft),
+                                       as_json=args.json)
         if args.cmd == "install":
             from . import scaffold
-            return scaffold.install(args.build, scope=args.scope, force=args.force)
+            return scaffold.install(args.build, scope=args.scope, force=args.force, corpus_dir=args.corpus)
         if args.cmd == "listen":
             return cmd_listen(args)
     except env.ToolError as exc:
