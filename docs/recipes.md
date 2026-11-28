@@ -93,4 +93,4 @@ Ask for an agent with a persona only when one person's point of view is the valu
 - **Mixed opinions are useful.** When sources disagree, the core records both sides and how the disagreement was settled.
 - **Private or sign-in videos** need your browser's cookies: see [troubleshooting](../skills/youtube-to-agent/references/troubleshooting.md).
 - **Other languages** work with nothing extra: each video is read in the language it is spoken in, and the build is written in yours. Quotes stay in the original language. Machine-translated captions are paraphrased, never quoted.
-- **Publishing a build?** Use sources whose licence allows it, and keep the `SOURCES.md` credits. See the note on responsible use in the [README](../README.md#responsible-use).
+- **Publishing a build?** Use sources whose licence allows it, and keep the `SOURCES.md` credits. See [Is this allowed?](faq.md#is-this-allowed)
