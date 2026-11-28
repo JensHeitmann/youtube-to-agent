@@ -52,7 +52,7 @@ ICONS = {
                '<rect x="29.500" y="23" width="6" height="9" rx="2.500"/><path d="M32.500 32v1a4 4 0 0 1-4 4H24"/>',
 }
 
-# slug, icon, role, trained on, three jobs of the week, what you get
+# slug, icon, role, what to train it on, three jobs of the week, what you get
 ROLES = [
     ("seo-expert", "seo", "SEO Expert", "site audit walkthroughs and keyword research",
      ["Picks the keywords worth a new page", "Writes a content brief for each writer", "Flags pages that slipped in rankings"],
@@ -83,7 +83,7 @@ ROLES = [
 
 def card(icon: str, name: str, source: str, jobs: list[str], get: str) -> str:
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
-         f'aria-label="{escape(name)}. Trained on {escape(source)}. {escape(". ".join(jobs))}. '
+         f'aria-label="{escape(name)}. Train it on {escape(source)}. {escape(". ".join(jobs))}. '
          f'You get: {escape(get)}">',
          f'<style>.t{{font:700 21px {FONT};fill:{INK}}}.s{{font:400 13px {FONT};fill:{DIM}}}'
          f'.j{{font:500 14.5px {FONT};fill:{INK}}}.g{{font:700 14.5px {FONT};fill:{INK}}}'
@@ -94,7 +94,7 @@ def card(icon: str, name: str, source: str, jobs: list[str], get: str) -> str:
          f'stroke-linejoin="round">{ICONS[icon]}</g>',
          f'<text class="t" x="80" y="38">{escape(name)}</text>',
          f'<text class="k" x="80" y="58">AI AGENT</text>',
-         f'<text class="s" x="22" y="88">Trained on {escape(source)}</text>',
+         f'<text class="s" x="22" y="88">Train it on {escape(source)}</text>',
          f'<path d="M22 102H{W - 22}" stroke="{RULE}"/>']
     for n, job in enumerate(jobs):
         y = 126 + n * 23

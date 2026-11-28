@@ -39,12 +39,20 @@ def setup(width: int, height: int, fps: int, frames: int):
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    prefs.compute_device_type = "METAL"
-    prefs.get_devices()
-    for device in prefs.devices:
-        device.use = device.type == "METAL"
+    render_on = "CPU"
+    for kind in ("METAL", "OPTIX", "CUDA"):                 # the first graphics card type this machine has
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:
+            continue
+        prefs.get_devices()
+        if any(device.type == kind for device in prefs.devices):
+            for device in prefs.devices:
+                device.use = device.type == kind
+            render_on = "GPU"
+            break
     c = s.cycles
-    c.device, c.samples, c.use_adaptive_sampling, c.adaptive_threshold = "GPU", 128, True, 0.05
+    c.device, c.samples, c.use_adaptive_sampling, c.adaptive_threshold = render_on, 128, True, 0.05
     c.use_denoising, c.denoiser = True, "OPENIMAGEDENOISE"
     c.max_bounces, c.sample_clamp_indirect = 8, 10
     c.caustics_reflective = c.caustics_refractive = False
@@ -272,7 +280,7 @@ def desk_film():
     labels.append((33, "Extrude", "S5 1:46"))
     key(round_edges, "width", 45)
     key(round_edges, "width", 51, 0.014)
-    labels.append((46, "Bevel", "S7 0:23"))
+    labels.append((46, "Bevel", "S7 2:28"))
     top = leg + thick
 
     # the rest of the studio, one piece at a time
@@ -336,7 +344,6 @@ def desk_film():
     handle.location, handle.rotation_euler, handle.parent = (0.055, 0, 0.055), (math.radians(90), 0, 0), mug
     tube("coffee", 0.041, 0.004, (0, 0, 0.088), plastic("coffee", lin("#2a1508"), rough=0.15), parent=mug)
     pop(mug, 75)
-    labels.append((75, "Join", "S3 2:39"))
 
     light = group("light", (-0.58, 0.22, top), math.radians(24))
     tube("stand", 0.075, 0.02, (0, 0, 0.01), steel, parent=light)
@@ -387,7 +394,7 @@ def desk_film():
         ball(f"leaf{n}", 0.05, (0.2 + 0.06 * math.cos(turn), -0.02 + 0.06 * math.sin(turn), 0.7 + 0.035 * (n % 3)),
              leaf, parent=shelf, stretch=(0.8, 0.8, 1.6))
     pop(shelf, 93)
-    labels.append((93, "Extrude", "S5 0:31"))
+    labels.append((93, "Scale", "S5 3:31"))
 
     soft = group("soft", (1.6, 0.66, 0), math.radians(-58))
     tube("pole", 0.015, 1.1, (0, 0, 0.55), steel, parent=soft)
@@ -408,7 +415,7 @@ def desk_film():
         glow_in.keyframe_insert("default_value", frame=at)
     pop(soft, 100)
     labels.append((100, "Add mesh", "S2 1:38"))
-    labels.append((116, "From one cube. 8 lessons. Every move cited.", ""))
+    labels.append((116, "8 lessons. Every tag points to its minute.", ""))
 
     cam, aim = camera(46)
     for at, (radius, around, up, look) in ((1, (3.0, -40, 24, 0.36)), (45, (3.9, -34, 20, 0.5)),
