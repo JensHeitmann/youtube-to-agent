@@ -2,6 +2,12 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- README: the pitch is training an AI agent for a company role. A rotating "Turn YouTube into ..." line opens it, the two example builds are shown as short 3D films (a desk scene from one cube, a character jump before and after review), and eight role cards show who to train next. The title carries a red play button, and a short "What it does" replaces "Why trust it".
+
 ## [1.0.0] - 2026-11-27
 
 ### Added
