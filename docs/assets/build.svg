@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 610" width="1200" height="610" role="img" aria-label="What a build looks like. A skill: description, the job, numbered steps that each end on Done when, rules, a fixed reply, references. An agent: role, prime directive, first move, standard, report, hand-off. Ask for both and the skill makes the work, the agent reviews it, and one fix goes back.">
+<style>.t{font:600 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#1f2328}.b{font:400 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#32383f}.s{font:600 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#1f2328}.n{font:600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#0969da}.k{font:600 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#0969da}.f{font:600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#1f2328}.h{font:600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#32383f;letter-spacing:.08em}.ok{font:700 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#1a7f37}</style>
+<rect x="0.5" y="0.5" width="1199" height="609" rx="16" fill="#ffffff" stroke="#d0d7de"/>
+<rect x="20.0" y="20" width="560.0" height="372" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<text class="t" x="44.0" y="58">Skill</text>
+<text class="b" x="106.5" y="58">A playbook your AI follows</text>
+<text class="k" x="556.0" y="58" text-anchor="end">SKILL.md</text>
+<path d="M44.0 78 H556.0" stroke="#818b98"/>
+<rect x="44.0" y="96" width="103" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="95" y="112" text-anchor="middle">description</text>
+<text class="b" x="206.0" y="112">Fires on the words you would type</text>
+<rect x="44.0" y="144" width="71" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="80" y="160" text-anchor="middle">the job</text>
+<text class="b" x="206.0" y="160">What it makes, in the teachers' own word</text>
+<rect x="44.0" y="192" width="79" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="84" y="208" text-anchor="middle">1. 2. 3.</text>
+<text class="b" x="206.0" y="208">Their steps, in their order, each ending on Done when</text>
+<rect x="44.0" y="240" width="56" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="72" y="256" text-anchor="middle">rules</text>
+<text class="b" x="206.0" y="256">What to do and the mistakes to watch for</text>
+<rect x="44.0" y="288" width="56" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="72" y="304" text-anchor="middle">reply</text>
+<text class="b" x="206.0" y="304">The same shape every run, ending in Next and Status</text>
+<rect x="44.0" y="336" width="103" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="95" y="352" text-anchor="middle">references/</text>
+<text class="b" x="206.0" y="352">The full cited core, the sources, a test run</text>
+<rect x="620.0" y="20" width="560.0" height="372" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<text class="t" x="644.0" y="58">Agent</text>
+<text class="b" x="706.5" y="58">An expert you hand work to</text>
+<text class="k" x="1156.0" y="58" text-anchor="end">AGENT.md</text>
+<path d="M644.0 78 H1156.0" stroke="#818b98"/>
+<rect x="644.0" y="96" width="48" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="668" y="112" text-anchor="middle">role</text>
+<text class="b" x="806.0" y="112">The job title, and what this seat catches</text>
+<rect x="644.0" y="144" width="134" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="711" y="160" text-anchor="middle">prime directive</text>
+<text class="b" x="806.0" y="160">The one rule the teachers keep coming back to</text>
+<rect x="644.0" y="192" width="95" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="692" y="208" text-anchor="middle">first move</text>
+<text class="b" x="806.0" y="208">The same opening every time it gets work</text>
+<rect x="644.0" y="240" width="79" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="684" y="256" text-anchor="middle">standard</text>
+<text class="b" x="806.0" y="256">How it scores the work, in order of leverage</text>
+<rect x="644.0" y="288" width="63" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="676" y="304" text-anchor="middle">report</text>
+<text class="b" x="806.0" y="304">One fix with the rewrite, then Next and Status</text>
+<rect x="644.0" y="336" width="79" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="684" y="352" text-anchor="middle">hand-off</text>
+<text class="b" x="806.0" y="352">What it is handed and who acts on its report</text>
+<rect x="20" y="438" width="1160" height="150" rx="12" fill="#ffffff" stroke="#818b98" stroke-dasharray="5 5"/>
+<text class="h" x="42" y="468">ASK FOR BOTH</text>
+<rect x="80.0" y="486" width="300" height="58" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<text class="s" x="230.0" y="511" text-anchor="middle">The skill</text>
+<text class="b" x="230.0" y="530" text-anchor="middle">makes the work</text>
+<path d="M390.0 515.0 H438.0" stroke="#0969da" stroke-width="1.6" fill="none"/><path d="M433.0 510.0 L440.0 515.0 L433.0 520.0" stroke="#0969da" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="450.0" y="486" width="300" height="58" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<text class="s" x="600.0" y="511" text-anchor="middle">The agent</text>
+<text class="b" x="600.0" y="530" text-anchor="middle">reviews it against its standard</text>
+<path d="M760.0 515.0 H808.0" stroke="#0969da" stroke-width="1.6" fill="none"/><path d="M803.0 510.0 L810.0 515.0 L803.0 520.0" stroke="#0969da" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="820.0" y="486" width="300" height="58" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<text class="s" x="970.0" y="511" text-anchor="middle">One fix</text>
+<text class="b" x="970.0" y="530" text-anchor="middle">goes back to the skill</text>
+<path d="M970.0 548 V566 H230.0 V550" stroke="#0969da" stroke-width="1.6" fill="none" stroke-dasharray="4 4"/>
+<path d="M225.0 555 L230.0 548 L235.0 555" stroke="#0969da" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

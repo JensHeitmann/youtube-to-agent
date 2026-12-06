@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 250" width="1200" height="250" role="img" aria-label="Every rule has a receipt. A rule in the build carries a tag like S2 4:12. SOURCES.md says S2 is the second video, with its link. The transcript has the same words at 4:12. Check confirms it, and the skill installs only a build that passes.">
+<style>.t{font:600 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#1f2328}.b{font:400 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#32383f}.s{font:600 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#1f2328}.n{font:600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#0969da}.k{font:600 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#0969da}.f{font:600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#1f2328}.h{font:600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#32383f;letter-spacing:.08em}.ok{font:700 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;fill:#1a7f37}</style>
+<rect x="0.5" y="0.5" width="1199" height="249" rx="16" fill="#ffffff" stroke="#d0d7de"/>
+<rect x="20.0" y="20" width="263.0" height="210" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<rect x="38.0" y="38" width="24" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="50" y="54" text-anchor="middle">1</text>
+<text class="t" x="76.0" y="55">A rule in the build</text>
+<path d="M289.0 125 H311.0" stroke="#0969da" stroke-width="1.6" fill="none"/><path d="M306.0 120 L313.0 125 L306.0 130" stroke="#0969da" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="319.0" y="20" width="263.0" height="210" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<rect x="337.0" y="38" width="24" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="349" y="54" text-anchor="middle">2</text>
+<text class="t" x="375.0" y="55">SOURCES.md</text>
+<path d="M588.0 125 H610.0" stroke="#0969da" stroke-width="1.6" fill="none"/><path d="M605.0 120 L612.0 125 L605.0 130" stroke="#0969da" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="618.0" y="20" width="263.0" height="210" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<rect x="636.0" y="38" width="24" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="648" y="54" text-anchor="middle">3</text>
+<text class="t" x="674.0" y="55">The transcript</text>
+<path d="M887.0 125 H909.0" stroke="#0969da" stroke-width="1.6" fill="none"/><path d="M904.0 120 L911.0 125 L904.0 130" stroke="#0969da" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="917.0" y="20" width="263.0" height="210" rx="12" fill="#f6f8fa" stroke="#818b98"/>
+<rect x="935.0" y="38" width="24" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="947" y="54" text-anchor="middle">4</text>
+<text class="t" x="973.0" y="55">check</text>
+<rect x="38" y="88" width="227.0" height="6" rx="3" fill="#afb8c1"/>
+<text class="s" x="38" y="124">Name the problem before</text>
+<text class="s" x="38" y="146">the fix.</text>
+<rect x="104" y="130" width="87" height="22" rx="6" fill="#ddf4ff"/><text class="n" x="148" y="146" text-anchor="middle">[S2 4:12]</text>
+<rect x="38" y="170" width="173.0" height="6" rx="3" fill="#afb8c1"/>
+<text class="b" x="38" y="198">Every step, rule and number</text>
+<text class="b" x="38" y="217">is tagged</text>
+<text class="b" x="341.0" y="99">S1</text>
+<rect x="375.0" y="92" width="133.0" height="6" rx="3" fill="#afb8c1"/>
+<path d="M542.0 88 L554.0 95 L542.0 102 Z" fill="#0969da"/>
+<rect x="331.0" y="112" width="239.0" height="26" rx="6" fill="#ddf4ff"/>
+<text class="n" x="341.0" y="129">S2</text>
+<rect x="375.0" y="122" width="133.0" height="6" rx="3" fill="#afb8c1"/>
+<path d="M542.0 118 L554.0 125 L542.0 132 Z" fill="#0969da"/>
+<text class="b" x="341.0" y="159">S3</text>
+<rect x="375.0" y="152" width="133.0" height="6" rx="3" fill="#afb8c1"/>
+<path d="M542.0 148 L554.0 155 L542.0 162 Z" fill="#0969da"/>
+<text class="b" x="337.0" y="217">Each key is one video, linked</text>
+<text class="b" x="640.0" y="99">3:58</text>
+<rect x="684.0" y="92" width="163.0" height="6" rx="3" fill="#afb8c1"/>
+<rect x="630.0" y="112" width="239.0" height="50" rx="6" fill="#ddf4ff"/>
+<text class="n" x="640.0" y="132">4:12</text>
+<text class="s" x="684.0" y="132">so name the problem</text>
+<text class="s" x="684.0" y="152">before the fix</text>
+<text class="b" x="640.0" y="185">4:31</text>
+<rect x="684.0" y="178" width="163.0" height="6" rx="3" fill="#afb8c1"/>
+<text class="b" x="636.0" y="217">Fetched to your own machine</text>
+<text class="ok" x="935.0" y="104">PASSED</text>
+<text class="b" x="935.0" y="132">Quotes match word for word.</text>
+<text class="b" x="935.0" y="152">Tags point at a real minute.</text>
+<text class="b" x="935.0" y="172">No long passage copied.</text>
+<text class="b" x="935.0" y="217">Only a passing build is installed</text>
+</svg>

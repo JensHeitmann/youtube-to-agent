@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""yt2agent: ingest YouTube videos into a corpus an agent can build from.
+
+Standard library only. Runs on any Python 3.9+. The heavy tools (yt-dlp, ffmpeg,
+Whisper) live in a managed folder that `yt2agent setup` creates.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from yt2agent_lib.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

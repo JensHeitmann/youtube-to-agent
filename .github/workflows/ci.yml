@@ -1,0 +1,63 @@
+name: tests
+
+on:
+  # Markdown is not skipped as a whole: the tests read SKILL.md and the templates.
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**"]
+  pull_request:
+    paths-ignore: ["docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The newest Ubuntu image no longer offers Python 3.9, the oldest version supported.
+          - {python: "3.9", os: ubuntu-24.04}
+          - {python: "3.11", os: ubuntu-latest}
+          - {python: "3.13", os: ubuntu-latest}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # The tool is standard library only, so there is nothing to install.
+      - name: Offline tests
+        run: python -m unittest discover -s tests
+      - name: The command runs
+        run: |
+          python skills/youtube-to-agent/scripts/yt2agent --version
+          python skills/youtube-to-agent/scripts/yt2agent --help > /dev/null
+
+  lint:
+    name: Installer and manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck install.sh
+      - name: Manifests are valid JSON
+        run: |
+          python3 -m json.tool .claude-plugin/plugin.json > /dev/null
+          python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+      - name: Installer works in an empty home
+        run: |
+          export HOME="$(mktemp -d)"
+          ./install.sh --no-setup
+          test -x "$HOME/.claude/skills/youtube-to-agent/scripts/yt2agent"
+          "$HOME/.local/bin/yt2agent" --version
+          ./install.sh --uninstall --yes
+          test ! -e "$HOME/.claude/skills/youtube-to-agent"
