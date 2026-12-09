@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-09
+
+### Fixed
+
+- `fetch` read videos YouTube had dubbed in the wrong language. A dubbed video has an automatic track for every dub, and with no `--lang` the first one in the list was taken, often Arabic or Bengali. It now takes the original language. A dub asked for with `--lang` is flagged as machine-translated. When YouTube does not say which language is the original, or has no automatic track of it, no dub or translation is taken: Whisper transcribes the audio instead.
+- `fetch` now downloads only the caption tracks it uses, not one per dub. A dubbed video took about a minute and twenty or more caption requests; it now takes seconds and one or two, which also makes rate limits less likely.
+- `doctor` reported browser impersonation as working when curl_cffi was missing, and every `list` and `fetch` then failed. Targets yt-dlp marks unavailable no longer count, and a "yes" that 1.0.0 saved is checked again before it is used.
+- On Windows, `fetch` failed with a `'charmap' codec` error. Every file is now read and written as UTF-8, and output that goes to a pipe or a file is printed as UTF-8. A corpus 1.0.0 wrote in the Windows code page still reads.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

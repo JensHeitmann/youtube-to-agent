@@ -41,6 +41,24 @@ jobs:
           python skills/youtube-to-agent/scripts/yt2agent --version
           python skills/youtube-to-agent/scripts/yt2agent --help > /dev/null
 
+  windows:
+    # Windows reads and writes text in an old code page unless told otherwise. These are the
+    # tests for that; the rest of the suite assumes a Unix shell.
+    name: Windows text encoding
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Encoding tests
+        run: python -m unittest discover -s tests -v -k utf8 -k code_page -k any_language -k dubbed -k spoken_in -k impersonation
+      - name: The command runs
+        run: |
+          python skills/youtube-to-agent/scripts/yt2agent --version
+          python skills/youtube-to-agent/scripts/yt2agent --help
+
   lint:
     name: Installer and manifests
     runs-on: ubuntu-latest

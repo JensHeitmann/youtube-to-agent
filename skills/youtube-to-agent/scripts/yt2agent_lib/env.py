@@ -79,14 +79,14 @@ def managed_bin(name: str) -> Path:
 
 def load_config() -> dict:
     try:
-        return json.loads((home() / "config.json").read_text())
+        return json.loads((home() / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
 def save_config(cfg: dict) -> None:
     home().mkdir(parents=True, exist_ok=True)
-    (home() / "config.json").write_text(json.dumps(cfg, indent=2) + "\n")
+    (home() / "config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 
 
 def find_tool(name: str) -> str | None:
@@ -146,11 +146,14 @@ def js_runtime() -> tuple[str, str] | None:
 
 
 def impersonation_ok(ytdlp: str) -> bool:
+    """yt-dlp lists every target it knows, and marks the ones it cannot use "(unavailable)",
+    for example when curl_cffi is not installed. Only a usable Chrome target counts."""
     try:
         r = run([ytdlp, "--list-impersonate-targets"], timeout=60, env=tool_env())
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return r.returncode == 0 and "chrome" in r.stdout.lower() and "curl_cffi" in r.stdout.lower()
+    return r.returncode == 0 and any("chrome" in line and "curl_cffi" in line and "unavailable" not in line
+                                     for line in r.stdout.lower().splitlines())
 
 
 def ytdlp_base() -> list[str]:
@@ -161,10 +164,12 @@ def ytdlp_base() -> list[str]:
     cfg = load_config()
     cmd = [ytdlp, "--no-update", "--no-color", "--ignore-config"]
     imp = cfg.get("impersonate")
-    if imp is None:
+    # A saved "yes" is checked again once per version: 1.0.0 could save one that was wrong,
+    # and then every download failed. A "no" set by hand is left alone.
+    if imp is None or (imp and cfg.get("impersonate_checked") != __version__):
         imp = impersonation_ok(ytdlp)
         if cfg:
-            cfg["impersonate"] = imp
+            cfg.update(impersonate=imp, impersonate_checked=__version__)
             save_config(cfg)
     if imp:
         cmd += ["--impersonate", "chrome"]
@@ -226,7 +231,7 @@ def _is_tool_home(root: Path) -> bool:
     except OSError:
         pass
     try:
-        cfg = json.loads((root / "config.json").read_text())
+        cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     return isinstance(cfg, dict) and "whisper_backend" in cfg and (root / "venv" / "pyvenv.cfg").is_file()
@@ -272,7 +277,8 @@ def setup(whisper: str = "auto", with_earshot: bool = False, bootstrap_uv: bool 
     root.mkdir(parents=True, exist_ok=True)
     (root / "bin").mkdir(exist_ok=True)
     # The uninstaller removes a folder only when it carries this file.
-    (root / HOME_MARKER).write_text("The yt2agent tool home. Everything in here can be rebuilt with: yt2agent setup\n")
+    (root / HOME_MARKER).write_text("The yt2agent tool home. Everything in here can be rebuilt with: yt2agent setup\n",
+                                    encoding="utf-8")
     _say(f"yt2agent {__version__} setup. Tool home: {root}")
 
     uv = _find_uv()
@@ -348,6 +354,7 @@ def setup(whisper: str = "auto", with_earshot: bool = False, bootstrap_uv: bool 
         "whisper_model": (cfg.get("whisper_model") if cfg.get("whisper_backend") == backend else None)
                          or DEFAULT_MODELS.get(backend),
         "impersonate": impersonation_ok(ytdlp) if ytdlp else False,
+        "impersonate_checked": __version__,
         "earshot": earshot,
         "updated": time.strftime("%Y-%m-%d"),
     })

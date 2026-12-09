@@ -227,7 +227,16 @@ def _protect_ids(argv: list[str], ap: argparse.ArgumentParser) -> list[str]:
     return [WATCH + a if DASH_ID.match(a) and a not in options else a for a in argv]
 
 
+def _utf8_output() -> None:
+    """Titles and transcripts come in every language. Where output goes to a pipe or a file,
+    Windows writes it in an old code page that has no letters for most of them."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and (stream.encoding or "").lower().replace("-", "") != "utf8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_output()
     ap = build_parser()
     args = ap.parse_args(_protect_ids(list(sys.argv[1:] if argv is None else argv), ap))
     if getattr(args, "cmd", "") in ("frames", "listen") and args.source.startswith(WATCH):

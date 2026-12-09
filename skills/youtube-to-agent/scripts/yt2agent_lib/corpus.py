@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import locale
 import re
 import time
 import unicodedata
@@ -73,10 +74,20 @@ def norm_words(text: str) -> list[str]:
     return out
 
 
+def read_file(path) -> str:
+    """A corpus file as text. Corpus files are UTF-8, but on Windows version 1.0.0 wrote them
+    in the system's code page, and a corpus made then still reads."""
+    data = Path(path).read_bytes()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(locale.getpreferredencoding(False), errors="replace")
+
+
 def load(corpus_dir) -> dict:
     path = Path(corpus_dir) / "corpus.json"
     if path.exists():
-        return json.loads(path.read_text())
+        return json.loads(read_file(path))
     return {"version": 1, "tool_version": __version__, "created": time.strftime("%Y-%m-%d"),
             "inputs": [], "sources": [], "excluded": []}
 
@@ -86,8 +97,8 @@ def save(corpus_dir, manifest: dict) -> None:
     root.mkdir(parents=True, exist_ok=True)
     manifest["tool_version"] = __version__
     manifest["updated"] = time.strftime("%Y-%m-%d")
-    (root / "corpus.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    (root / "SOURCE-MAP.md").write_text(source_map(manifest))
+    (root / "corpus.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (root / "SOURCE-MAP.md").write_text(source_map(manifest), encoding="utf-8")
 
 
 def key_for(manifest: dict, video_id: str) -> str:
@@ -109,7 +120,7 @@ def segments(corpus_dir, src: dict) -> list[dict]:
     path = Path(corpus_dir) / src["dir"] / "transcript.json"
     if not path.exists():
         return []
-    return json.loads(path.read_text()).get("segments", [])
+    return json.loads(read_file(path)).get("segments", [])
 
 
 def ready(manifest: dict) -> list[dict]:
