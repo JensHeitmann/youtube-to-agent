@@ -68,12 +68,26 @@ ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk
 oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su yue""".split())
 
 
-def _spoken(info: dict, tmp: Path, vid: str) -> str:
-    """The language the video is spoken in: the one its original automatic track is in, or
-    the one YouTube lists for it. Empty when neither says."""
-    for path in sorted(tmp.glob(f"{vid}.*-orig.*")):
-        return path.name[len(vid) + 1:].split("-orig.")[0].lower()
-    return (info.get("language") or "").lower()
+def _spoken(info: dict) -> str:
+    """The language the video is spoken in. Empty when nothing says.
+
+    YouTube writes an automatic track, keyed <language>-orig, for each audio track. A video
+    it dubbed has one per dub (ar-orig, bn-orig, ... en-orig). The video's language, which
+    yt-dlp reads from the audio track YouTube marks original, says which one is the speaker."""
+    origs = _origs(info)
+    stated = (info.get("language") or "").lower()
+    if not stated:
+        return origs[0] if len(origs) == 1 else ""
+    # en-US is spoken as en-orig, pt as pt-BR-orig: the same language, written two ways.
+    base = stated.split("-")[0]
+    for match in ([o for o in origs if o == stated], [o for o in origs if o.split("-")[0] == base]):
+        if len(match) == 1:
+            return match[0]
+    return stated
+
+
+def _origs(info: dict) -> list[str]:
+    return [k[:-len("-orig")].lower() for k in (info.get("automatic_captions") or {}) if k.endswith("-orig")]
 
 
 def _whisper_lang(spoken: str, asked: str | None) -> str:
@@ -85,27 +99,53 @@ def _whisper_lang(spoken: str, asked: str | None) -> str:
 
 
 def _pick_caption(tmp: Path, vid: str, lang: str, info: dict) -> tuple[Path | None, str]:
-    original = (info.get("language") or "").lower()
+    base = lang.split("-")[0]
+    # The automatic track of a dub is not what the speaker said. With several and no known
+    # original, any of them may be a dub.
+    spoken = _spoken(info)
+    dub = spoken.split("-")[0] != base if spoken else len(_origs(info)) > 1
+    # Track keys can be mixed case (zh-Hans); file names are matched without case.
+    on_disk = {p.name.lower(): p for p in tmp.iterdir() if p.is_file() and p.stat().st_size > 0}
 
     def file_for(key: str) -> Path | None:
         for ext in ("json3", "vtt", "srv3", "ttml"):
-            p = tmp / f"{vid}.{key}.{ext}"
-            if p.exists() and p.stat().st_size > 0:
+            p = on_disk.get(f"{vid}.{key}.{ext}".lower())
+            if p:
                 return p
         return None
 
     for key in _written_tracks(info, lang):
         if file_for(key):
             return file_for(key), "captions-manual"
-    base = lang.split("-")[0]
     for key in dict.fromkeys((f"{lang}-orig", f"{base}-orig")):
         if file_for(key):
-            return file_for(key), "captions-auto"
+            return file_for(key), "captions-auto-translated" if dub else "captions-auto"
     for key in dict.fromkeys((lang, base)):
         if file_for(key):
-            translated = original and not original.startswith(base)
-            return file_for(key), "captions-auto-translated" if translated else "captions-auto"
+            return file_for(key), "captions-auto-translated" if dub or not _native(info, key) else "captions-auto"
     return None, ""
+
+
+def _native(info: dict, key: str) -> bool:
+    """Whether a plain automatic track is the speech itself: none of its links asks YouTube
+    to translate (tlang=). True for a language YouTube cannot translate, such as Cantonese.
+    On a dubbed video a plain key mixes the speech with translations of every dub."""
+    tracks = {k.lower(): v for k, v in (info.get("automatic_captions") or {}).items()}
+    return not any("tlang=" in str(f.get("url") or "") for f in tracks.get(key.lower()) or [])
+
+
+def _auto_track(info: dict, lang: str, translation: bool) -> list[str]:
+    """The one automatic track to fetch: the speech in that language, else, when a language
+    was asked for, YouTube's machine translation into it. Returned as YouTube keys it."""
+    base = lang.split("-")[0]
+    keys = {k.lower(): k for k in (info.get("automatic_captions") or {})}
+    for key in (f"{lang}-orig", f"{base}-orig"):
+        if key in keys:
+            return [keys[key]]
+    for key in (lang, base):
+        if key in keys and (translation or _native(info, key)):
+            return [keys[key]]
+    return []
 
 
 def _written_tracks(info: dict, lang: str) -> list[str]:
@@ -117,13 +157,16 @@ def _written_tracks(info: dict, lang: str) -> list[str]:
     return sorted(keys, key=lambda k: (k.lower() != lang, k.lower() != base, k))
 
 
-def _download_captions(tmp: Path, url: str, langs: str, with_info: bool) -> subprocess.CompletedProcess:
-    args = ["--skip-download", "--no-playlist", "--write-subs", "--write-auto-subs", "--sub-langs", langs,
-            "--sub-format", "json3/vtt/best", "--sleep-requests", "1", "--sleep-subtitles", "2",
-            "-o", str(tmp / "%(id)s.%(ext)s"), url]
-    if with_info:
-        args.insert(0, "--write-info-json")
-    return _ytdlp(args)
+def _details(tmp: Path, url: str) -> subprocess.CompletedProcess:
+    return _ytdlp(["--skip-download", "--no-playlist", "--write-info-json", "-o", str(tmp / "%(id)s.%(ext)s"), url])
+
+
+def _download_captions(tmp: Path, info_path: Path, keys: list[str]) -> subprocess.CompletedProcess:
+    """Fetch the named tracks using the details already saved, so YouTube is not asked about
+    the video a second time. A track that fails is a warning: the others still arrive."""
+    return _ytdlp(["--load-info-json", str(info_path), "--skip-download", "--ignore-errors", "--write-subs",
+                   "--write-auto-subs", "--sub-langs", ",".join(keys), "--sub-format", "json3/vtt/best",
+                   "--sleep-subtitles", "2", "-o", str(tmp / "%(id)s.%(ext)s")])
 
 
 def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> tuple[list[dict], str]:
@@ -157,7 +200,7 @@ def _whisper(tmp: Path, url: str, meta: dict, lang: str, model: str | None) -> t
     if w.returncode != 0 or not out.exists():
         tail = "\n".join((w.stderr or "").strip().splitlines()[-4:])
         raise env.ToolError(f"Whisper failed:\n{tail}")
-    data = json.loads(out.read_text())
+    data = json.loads(out.read_text(encoding="utf-8"))
     return data.get("segments", []), f"whisper:{backend}:{model.rsplit('/', 1)[-1]}"
 
 
@@ -181,24 +224,13 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
     try:
-        # With no language asked for, one request brings the original automatic track,
-        # whatever language that is. A track the creator wrote is fetched after, once
-        # the video's details say it exists.
-        langs = f"{lang}-orig,{lang}" if lang else ".*-orig"
-        if whisper == "always":
-            r = _ytdlp(["--skip-download", "--no-playlist", "--write-info-json", "-o", str(tmp / "%(id)s.%(ext)s"), url])
-        else:
-            r = _download_captions(tmp, url, langs, with_info=True)
+        # The video's details come first: they say which language it is spoken in and which
+        # caption tracks exist. Then only the tracks needed are fetched. Asking for every
+        # automatic track instead costs one download per dub, often twenty or more, and
+        # YouTube rate-limits caption downloads.
+        r = _details(tmp, url)
         info_path = tmp / f"{vid}.info.json"
         if not info_path.exists():
-            found = list(tmp.glob("*.info.json"))
-            info_path = found[0] if found else info_path
-        captions_limited = whisper != "always" and classify_error(r.stderr)[0] == "rate_limited"
-        if not info_path.exists() and captions_limited and whisper == "auto":
-            # yt-dlp asks for captions before it writes the video's details, so a throttled
-            # caption request leaves nothing behind. The video itself is often still
-            # reachable: ask for the details alone, then transcribe locally below.
-            _ytdlp(["--skip-download", "--no-playlist", "--write-info-json", "-o", str(tmp / "%(id)s.%(ext)s"), url])
             found = list(tmp.glob("*.info.json"))
             info_path = found[0] if found else info_path
         if not info_path.exists():
@@ -207,8 +239,7 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
                 raise RateLimited(hint)
             entry.update(status=status, error=hint)
             return entry
-        info = json.loads(info_path.read_text())
-        info_path.unlink()
+        info = json.loads(info_path.read_text(encoding="utf-8"))
         meta = {k: info[k] for k in SAFE_META if info.get(k) is not None}
         if isinstance(meta.get("description"), str):
             meta["description"] = meta["description"][:6000]
@@ -219,7 +250,8 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
 
         segments: list[dict] = []
         source = ""
-        spoken = _spoken(info, tmp, vid)
+        captions_limited = False
+        spoken = _spoken(info)
         want = (lang or spoken or "en").lower()
         if not lang and not spoken:
             # Nothing says what language this is. If a person wrote captions in exactly one
@@ -227,36 +259,42 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
             only = {k.lower().split("-")[0] for k in (info.get("subtitles") or {}) if k != "live_chat"}
             if len(only) == 1:
                 want = only.pop()
+        # A dubbed video that does not say which track is the original: any automatic track
+        # could be a dub, so none is taken. Whisper hears the language for itself.
+        unsure = not lang and not spoken and len(_origs(info)) > 1
+        keys: list[str] = []
         if whisper != "always":
+            # A track the creator wrote beats an automatic one, which comes too in case the
+            # written one is empty. Written first, so a rate limit on the second costs nothing.
+            keys = _written_tracks(info, want)[:1] + ([] if unsure else _auto_track(info, want, bool(lang)))
+            if keys:
+                got = _download_captions(tmp, info_path, keys)
+                captions_limited = classify_error(got.stderr)[0] == "rate_limited"
             path, source = _pick_caption(tmp, vid, want, info)
-            if source != "captions-manual":
-                # A track the creator wrote beats an automatic one. It may not be on disk yet:
-                # the first request did not ask for it when no language was given, or it sits
-                # under a regional key such as en-GB.
-                written = _written_tracks(info, want)
-                if written:
-                    again = _download_captions(tmp, url, written[0], with_info=False)
-                    captions_limited = captions_limited or classify_error(again.stderr)[0] == "rate_limited"
-                    path, source = _pick_caption(tmp, vid, want, info)
             captions_limited = captions_limited and not path
             if path:
                 try:
                     segments = captions.parse_caption_file(str(path))
                 except (ValueError, KeyError):
                     segments = []
+        info_path.unlink()   # it carries signed links with this machine's address in them
 
         if not segments:
-            has_track = bool(info.get("automatic_captions") or info.get("subtitles"))
             if whisper == "never":
                 entry.update(status="rate_limited" if captions_limited else "no_captions",
                              error="captions were rate-limited; rerun later" if captions_limited
+                             else "dubbed, and YouTube does not say which language is the original: rerun with "
+                                  "--lang <code> or without --whisper never" if unsure
                              else "no captions and Whisper is off (--whisper never)")
                 if captions_limited:
                     raise RateLimited(entry["error"])
                 return entry
             why = ("YouTube rate-limited the caption download" if captions_limited
-                   else "the caption track came back empty" if has_track and whisper != "always"
-                   else "Whisper was requested" if whisper == "always" else "this video has no captions")
+                   else "YouTube does not say which of its dubbed tracks is the original" if unsure
+                   else "the caption track came back empty" if keys
+                   else "Whisper was requested" if whisper == "always"
+                   else "it has no captions in the language it is spoken in"
+                   if info.get("automatic_captions") or info.get("subtitles") else "this video has no captions")
             minutes = (meta.get("duration") or 0) / 60
             _say(f"      {key}: {why}, so transcribing {minutes:.0f} min of audio locally with Whisper ...")
             try:
@@ -275,16 +313,16 @@ def fetch_video(corpus_dir: Path, manifest: dict, vid: str, url: str, lang: str 
         if minutes >= 2 and words / minutes < 40:
             entry["flags"].append(f"little speech ({words / minutes:.0f} words/min): may be music or a silent screen recording")
         if source == "captions-auto-translated":
-            entry["flags"].append(f"machine-translated from {info.get('language')}: do not quote word for word")
+            entry["flags"].append(f"machine-translated from {spoken}: do not quote word for word")
         if meta.get("was_live") or meta.get("live_status") == "was_live":
             entry["flags"].append("recorded livestream")
 
-        (folder / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
+        (folder / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         (folder / "transcript.json").write_text(json.dumps(
             {"key": key, "id": vid, "source": source,
              "language": (want if source.startswith("captions") else spoken) or "unknown", "words": words,
-             "segments": segments}, ensure_ascii=False) + "\n")
-        (folder / "transcript.md").write_text(captions.render_markdown(meta, segments, key, source))
+             "segments": segments}, ensure_ascii=False) + "\n", encoding="utf-8")
+        (folder / "transcript.md").write_text(captions.render_markdown(meta, segments, key, source), encoding="utf-8")
         entry.update(status="ok", words=words, transcript_source=source)
         entry.pop("error", None)
         return entry

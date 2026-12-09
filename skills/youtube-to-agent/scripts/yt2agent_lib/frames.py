@@ -80,7 +80,7 @@ def _download_video(folder: Path, url: str, height: int) -> Path:
     asked = media / "asked-height"
     if existing:
         try:
-            had = int(asked.read_text().strip())
+            had = int(asked.read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
             had = 0
         if had >= height:
@@ -109,7 +109,7 @@ def _download_video(folder: Path, url: str, height: int) -> Path:
     finally:
         if target != media:
             shutil.rmtree(target, ignore_errors=True)
-    asked.write_text(str(height))
+    asked.write_text(str(height), encoding="utf-8")
     return found[0]
 
 
@@ -204,11 +204,11 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
             shutil.rmtree(folder / "_media", ignore_errors=True)
 
     index_path = out / "frames.json"
-    previous = json.loads(index_path.read_text()) if index_path.exists() else {"stills": [], "sheets": []}
+    previous = json.loads(corpus.read_file(index_path)) if index_path.exists() else {"stills": [], "sheets": []}
     stills = previous["stills"] + rows
     new_sheets = len(sheet_lines)
     sheet_lines = sheet_lines or previous.get("sheets", [])
-    index_path.write_text(json.dumps({"stills": stills, "sheets": sheet_lines}, indent=2, ensure_ascii=False) + "\n")
+    index_path.write_text(json.dumps({"stills": stills, "sheets": sheet_lines}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     lines = [f"# Frames for {src['key']}: {src.get('title', '')}", "",
              "What is on screen is evidence the transcript does not carry. When a number is both said and shown, the frame wins.", ""]
     if sheet_lines:
@@ -217,7 +217,7 @@ def run(corpus_dir: str, ref: str, at: list[str] | None = None, cues: bool = Fal
         lines += ["## Stills", "", "| File | Time | Why | Being said |", "|---|---|---|---|"]
         for row in stills:
             lines.append(f"| `{row['file']}` | {fmt_ts(row['time'])} | {row['why']} | {row['said'][:220].replace('|', '/')} |")
-    (out / "INDEX.md").write_text("\n".join(lines) + "\n")
+    (out / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     kept = f" ({len(sheet_lines)} overview sheet(s) from an earlier run kept)" if sheet_lines and not new_sheets else ""
     if not rows and not new_sheets:
         why = ("the speaker never points at the screen in words, so --cues found no moments" if cues and not at

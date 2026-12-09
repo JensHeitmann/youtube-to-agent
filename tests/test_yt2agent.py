@@ -669,6 +669,19 @@ class Cli(unittest.TestCase):
             r = self.run_cli("find", "one ask per email", "--corpus", str(cdir))
             self.assertIn("[S1 ", r.stdout)
 
+    def test_output_in_any_language_prints_where_the_system_text_encoding_cannot(self):
+        # Windows writes to a pipe in an old code page; an ASCII one stands in for it here.
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = make_corpus(Path(tmp))
+            transcript = cdir / "sources" / "S1-vid00000001" / "transcript.json"
+            transcript.write_text(json.dumps({"segments": [
+                {"start": 0.0, "end": 9.0, "text": "das Café öffnet 早上 und schließt spät"}]}), encoding="utf-8")
+            env = dict(os.environ, YT2AGENT_HOME="/nonexistent-yt2agent-home", PYTHONIOENCODING="ascii")
+            r = subprocess.run([sys.executable, str(SKILL / "scripts" / "yt2agent"), "find", "café öffnet",
+                                "--corpus", str(cdir)], capture_output=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+            self.assertIn("早上", r.stdout.decode("utf-8"))
+
 
 class Edges(unittest.TestCase):
     """Edge cases: one test per way a real build has gone wrong."""
@@ -779,18 +792,22 @@ class Edges(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("kept the transcript", said)
 
-    def fake_ytdlp(self, on_captions):
-        """Stands in for yt-dlp: writes what a real run would leave in the temp folder."""
+    def fake_ytdlp(self, on_captions, info=None):
+        """Stands in for yt-dlp: writes what a real run would leave in the temp folder. The
+        first request writes the video's details; caption requests go to on_captions."""
         def fake(args, timeout=900):
             tmp = Path(next(a for a in args if a.endswith("%(id)s.%(ext)s"))).parent
             vid = "abcdefghijk"
             if "--write-subs" in args:
+                self.assertIn("--load-info-json", args, "captions come from the saved details")
                 return on_captions(tmp, vid, args)
-            (tmp / f"{vid}.info.json").write_text(json.dumps({"id": vid, "title": "T", "duration": 60}))
+            # Unescaped, as yt-dlp writes it: on Windows these bytes are what failed to read.
+            (tmp / f"{vid}.info.json").write_text(json.dumps(
+                dict({"id": vid, "title": "T", "duration": 60}, **(info or {})), ensure_ascii=False), encoding="utf-8")
             return subprocess.CompletedProcess(args, 0, "", "")
         return fake
 
-    def fetch_one(self, on_captions, **kw):
+    def fetch_one(self, on_captions, info=None, **kw):
         from yt2agent_lib import fetch
         keep = (fetch._ytdlp, fetch._whisper, fetch._say)
         self.whisper_langs = []
@@ -799,7 +816,7 @@ class Edges(unittest.TestCase):
             self.whisper_langs.append(lang)
             return [{"start": 0.0, "end": 2.0, "text": "transcribed on this machine"}], "whisper:test"
 
-        fetch._ytdlp = self.fake_ytdlp(on_captions)
+        fetch._ytdlp = self.fake_ytdlp(on_captions, info)
         fetch._whisper = fake_whisper
         fetch._say = lambda m: None
         try:
@@ -811,32 +828,105 @@ class Edges(unittest.TestCase):
         return entry, cdir
 
     def test_throttled_captions_fall_back_to_whisper(self):
-        def throttled(tmp, vid, args):   # yt-dlp asks for captions first, so nothing is written at all
-            return subprocess.CompletedProcess(args, 1, "", "ERROR: HTTP Error 429: Too Many Requests")
+        def throttled(tmp, vid, args):
+            return subprocess.CompletedProcess(args, 0, "", "WARNING: Unable to download video subtitles for "
+                                                            "'en-orig': HTTP Error 429: Too Many Requests")
 
-        entry, _ = self.fetch_one(throttled)
-        self.assertEqual(entry["status"], "ok", entry)
-        self.assertEqual(entry["transcript_source"], "whisper:test")
-        self.assertIn("captions were rate-limited; transcribed locally", entry["flags"])
+        for lang in (None, "en"):
+            entry, cdir = self.fetch_one(throttled, info={"language": "en", "automatic_captions": {"en-orig": [{}]}},
+                                         lang=lang)
+            self.assertEqual(entry["status"], "ok", entry)
+            self.assertEqual(entry["transcript_source"], "whisper:test")
+            self.assertIn("captions were rate-limited; transcribed locally", entry["flags"])
+            self.assertEqual([p.name for p in (cdir / entry["dir"]).iterdir() if "info" in p.name], [],
+                             "the video's full details are never left in the corpus")
 
     def test_a_regional_track_the_creator_wrote_beats_the_automatic_one(self):
         def one(text):
             return json.dumps({"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": text}]}]})
 
         def captions_for(tmp, vid, args):
-            langs = args[args.index("--sub-langs") + 1]
-            if langs == "en-GB":
-                (tmp / f"{vid}.en-GB.json3").write_text(one("written by the creator"))
-            else:
-                (tmp / f"{vid}.info.json").write_text(json.dumps(
-                    {"id": vid, "title": "T", "duration": 60, "subtitles": {"en-GB": [{}]},
-                     "automatic_captions": {"en": [{}]}}))
-                (tmp / f"{vid}.en.json3").write_text(one("guessed by the machine"))
+            langs = args[args.index("--sub-langs") + 1].split(",")
+            self.assertEqual(langs, ["en-GB", "en-orig"], "the written track first, the automatic one as a fallback")
+            (tmp / f"{vid}.en-GB.json3").write_text(one("written by the creator"))
+            (tmp / f"{vid}.en-orig.json3").write_text(one("guessed by the machine"))
             return subprocess.CompletedProcess(args, 0, "", "")
 
-        entry, cdir = self.fetch_one(captions_for)
+        entry, cdir = self.fetch_one(captions_for, info={"subtitles": {"en-GB": [{}]},
+                                                         "automatic_captions": {"en-orig": [{}], "en": [{}]}})
         self.assertEqual(entry["transcript_source"], "captions-manual")
         self.assertIn("written by the creator", (cdir / entry["dir"] / "transcript.md").read_text())
+
+    def test_a_dubbed_video_is_read_in_its_original_language(self):
+        # YouTube dubs videos into many languages and writes an automatic track of each dub.
+        # Their keys sort before the original's, so the first one listed is a translation.
+        def one(text):
+            return json.dumps({"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": text}]}]})
+
+        said = {"ar-orig": "حسناً، لقد فتحت", "bn-orig": "ঠিক আছে", "en-orig": "all right so massive news",
+                "es-orig": "muy bien, grandes noticias"}
+        asked = []
+
+        def captions_for(tmp, vid, args):
+            for key in args[args.index("--sub-langs") + 1].split(","):
+                asked.append(key)
+                (tmp / f"{vid}.{key}.json3").write_text(one(said[key]), encoding="utf-8")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        title = "Ёлка, 早上 — dubbed"   # Ё is the bytes D0 81, and 0x81 has no letter in Windows' code page
+        tracks = {k: [{}] for k in list(said) + ["ar", "bn", "en", "es"]}
+        dubbed = {"language": "en-US", "title": title, "automatic_captions": tracks}
+        entry, cdir = self.fetch_one(captions_for, info=dubbed)
+        self.assertEqual(asked, ["en-orig"], "one track, not one per dub")
+        self.assertEqual(entry["transcript_source"], "captions-auto")
+        self.assertEqual(entry["flags"], [])
+        transcript = json.loads((cdir / entry["dir"] / "transcript.json").read_text(encoding="utf-8"))
+        self.assertEqual(transcript["language"], "en")
+        self.assertEqual(json.loads((cdir / entry["dir"] / "meta.json").read_text(encoding="utf-8"))["title"], title)
+        self.assertIn("massive news", (cdir / entry["dir"] / "transcript.md").read_text(encoding="utf-8"))
+        # Asking for a dub's language works, and says it is not the speaker's own words.
+        asked.clear()
+        entry, _ = self.fetch_one(captions_for, info=dubbed, lang="ar")
+        self.assertEqual(asked, ["ar-orig"])
+        self.assertEqual(entry["transcript_source"], "captions-auto-translated")
+        self.assertTrue(any("machine-translated from en:" in f for f in entry["flags"]), entry["flags"])
+        # No automatic track of the original speech: the dub's track and YouTube's translation
+        # are both left, and Whisper is told the video's language.
+        asked.clear()
+        translated = [{"url": "https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=es&tlang=en&fmt=json3"}]
+        entry, _ = self.fetch_one(captions_for, info={"language": "en", "automatic_captions": {"es-orig": [{}], "en": translated}})
+        self.assertEqual((asked, entry["transcript_source"], self.whisper_langs), ([], "whisper:test", ["en"]))
+        # A regional original under a plain language: pt is spoken as pt-BR-orig.
+        asked.clear()
+        said["pt-BR-orig"] = "muito bem, grandes notícias"
+        regional = {"language": "pt", "automatic_captions": {"ar-orig": [{}], "pt-BR-orig": [{}], "pt": [{}]}}
+        entry, _ = self.fetch_one(captions_for, info=regional)
+        self.assertEqual((asked, entry["transcript_source"], entry["flags"]), (["pt-BR-orig"], "captions-auto", []))
+        # A dubbed video that does not say which language is the original: no track is
+        # guessed, and Whisper hears the language for itself.
+        asked.clear()
+        unsure = {"automatic_captions": {"ar-orig": [{}], "de-orig": [{}], "en-orig": [{}], "en": [{}]}}
+        entry, _ = self.fetch_one(captions_for, info=unsure)
+        self.assertEqual((asked, entry["transcript_source"], self.whisper_langs), ([], "whisper:test", [""]))
+        entry, _ = self.fetch_one(captions_for, info=unsure, whisper="never")
+        self.assertEqual(entry["status"], "no_captions")
+        self.assertIn("--lang", entry["error"])
+        entry, _ = self.fetch_one(captions_for, info=unsure, lang="ar")   # asked for, but may be a dub
+        self.assertEqual(entry["transcript_source"], "captions-auto-translated")
+        # A language YouTube cannot translate has its automatic track under a plain key, also
+        # next to the -orig track of an English dub.
+        said["yue"] = "大家好"
+        native = [{"url": "https://www.youtube.com/api/timedtext?v=abcdefghijk&lang=yue&fmt=json3"}]
+        for tracks in ({"yue": native}, {"yue": native, "en-orig": [{}], "en": [{}], "de": translated}):
+            for lang in (None, "yue"):
+                asked.clear()
+                entry, _ = self.fetch_one(captions_for, info={"language": "yue", "automatic_captions": tracks}, lang=lang)
+                self.assertEqual((asked, entry["transcript_source"], entry["flags"]), (["yue"], "captions-auto", []))
+        from yt2agent_lib import fetch
+        self.assertEqual(fetch._spoken({"automatic_captions": {"ar-orig": [], "en-orig": []}}), "")
+        self.assertEqual(fetch._spoken({"automatic_captions": {"zh-Hans-orig": []}}), "zh-hans")
+        self.assertEqual(fetch._auto_track({"automatic_captions": {"zh-Hans-orig": []}}, "zh-hans", False),
+                         ["zh-Hans-orig"])
 
     # ---- frames, scaffold, setup, command line
 
@@ -888,6 +978,39 @@ class Edges(unittest.TestCase):
             else:
                 os.environ["YT2AGENT_HOME"] = old
         self.assertEqual([p.name for p in project.iterdir()], ["src"])
+
+    def test_impersonation_counts_only_when_yt_dlp_can_use_it(self):
+        from yt2agent_lib import env
+        # What yt-dlp prints without curl_cffi, and with it.
+        missing = ("[info] Available impersonate targets\nClient    OS   Source\n" + "-" * 44 + "\n"
+                   "Edge      -    curl_cffi (unavailable)\nChrome    -    curl_cffi (unavailable)\n")
+        ready = ("[info] Available impersonate targets\nClient          OS           Source\n" + "-" * 38 + "\n"
+                 "Chrome-133      Macos-15     curl_cffi\nSafari-17.2     Ios-17.2     curl_cffi\n")
+        keep = env.run
+        try:
+            for listing, usable in ((missing, False), (ready, True)):
+                env.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, listing, "")
+                self.assertIs(env.impersonation_ok("yt-dlp"), usable, listing)
+        finally:
+            env.run = keep
+        # A "yes" saved by an older version is checked again before it is used; a "no" set by
+        # hand, and a "yes" this version checked, are used as they are.
+        keep = (env.find_tool, env.impersonation_ok, os.environ.get("YT2AGENT_HOME"))
+        os.environ["YT2AGENT_HOME"] = str(self.root / "imp-home")
+        env.find_tool = lambda name: "/opt/" + name
+        try:
+            for saved, checked, live, used in ((True, None, False, False), (True, "1.0.0", False, False),
+                                               (False, None, True, False), (True, env.__version__, False, True)):
+                env.impersonation_ok = lambda ytdlp: live
+                env.save_config({"whisper_backend": "faster", "impersonate": saved, "impersonate_checked": checked})
+                self.assertIs("--impersonate" in env.ytdlp_base(), used, (saved, checked, live))
+                self.assertIs(env.load_config()["impersonate"], used)
+        finally:
+            env.find_tool, env.impersonation_ok, home = keep
+            if home is None:
+                del os.environ["YT2AGENT_HOME"]
+            else:
+                os.environ["YT2AGENT_HOME"] = home
 
     def test_uninstall_leaves_a_folder_it_did_not_mark(self):
         project = self.root / "my-project"
@@ -1055,14 +1178,12 @@ class Edges(unittest.TestCase):
     def test_a_video_with_one_written_track_and_no_language_is_read_from_it(self):
         def german(tmp, vid, args):
             langs = args[args.index("--sub-langs") + 1]
-            (tmp / f"{vid}.info.json").write_text(json.dumps(
-                {"id": vid, "title": "T", "duration": 60, "subtitles": {"de": [{}], "live_chat": [{}]}}))
             if langs == "de":
                 (tmp / f"{vid}.de.json3").write_text(json.dumps(
                     {"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": "hallo und willkommen"}]}]}))
             return subprocess.CompletedProcess(args, 0, "", "")
 
-        entry, _ = self.fetch_one(german)
+        entry, _ = self.fetch_one(german, info={"subtitles": {"de": [{}], "live_chat": [{}]}})
         self.assertEqual(entry["transcript_source"], "captions-manual")
         self.assertEqual(self.whisper_langs, [])
 
@@ -1115,31 +1236,30 @@ class Edges(unittest.TestCase):
         def spanish(tmp, vid, args):
             langs = args[args.index("--sub-langs") + 1]
             asked.append(langs)
-            (tmp / f"{vid}.info.json").write_text(json.dumps(
-                {"id": vid, "title": "T", "duration": 60, "language": "es",
-                 "automatic_captions": {"es-orig": [{}], "en": [{}]}}))
-            if "orig" in langs and not langs.startswith("en"):
+            if langs == "es-orig":
                 (tmp / f"{vid}.es-orig.json3").write_text(one("hola a todos y bienvenidos"))
-            if langs.endswith("en"):
+            if langs == "en":
                 (tmp / f"{vid}.en.json3").write_text(one("hello everyone and welcome"))
             return subprocess.CompletedProcess(args, 0, "", "")
 
-        entry, cdir = self.fetch_one(spanish)
-        self.assertEqual(asked, [".*-orig"])
+        info = {"language": "es", "automatic_captions": {"es-orig": [{}], "en": [{}]}}
+        entry, cdir = self.fetch_one(spanish, info=info)
+        self.assertEqual(asked, ["es-orig"])
         self.assertEqual(entry["transcript_source"], "captions-auto")
         self.assertEqual(entry["flags"], [])
         self.assertIn("hola a todos", (cdir / entry["dir"] / "transcript.md").read_text())
-        entry, cdir = self.fetch_one(spanish, lang="en")
+        entry, cdir = self.fetch_one(spanish, info=info, lang="en")
+        self.assertEqual(asked, ["es-orig", "en"])
         self.assertEqual(entry["transcript_source"], "captions-auto-translated")
         self.assertTrue(any("machine-translated" in f for f in entry["flags"]))
 
     def test_whisper_is_told_the_language_spoken_not_the_one_asked_for(self):
         def no_captions(tmp, vid, args):
-            (tmp / f"{vid}.info.json").write_text(json.dumps({"id": vid, "title": "T", "duration": 60, "language": "es"}))
-            return subprocess.CompletedProcess(args, 0, "", "")
+            self.fail("there are no tracks to ask for")
 
-        self.fetch_one(no_captions, lang="en")
-        self.fetch_one(no_captions)
+        self.fetch_one(no_captions, info={"language": "es"}, lang="en")
+        self.assertEqual(self.whisper_langs, ["es"])
+        self.fetch_one(no_captions, info={"language": "es"})
         self.assertEqual(self.whisper_langs, ["es"])
         from yt2agent_lib import fetch
         self.assertEqual(fetch._whisper_lang("", None), "", "an unknown language is left for Whisper to detect")
@@ -1291,6 +1411,36 @@ class Repo(unittest.TestCase):
         text = (SKILL / "SKILL.md").read_text()
         for rel in set(re.findall(r"`((?:references|assets|scripts)/[\w./-]+)`", text)):
             self.assertTrue((SKILL / rel).exists(), rel)
+
+    def test_a_corpus_written_in_the_old_windows_code_page_still_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = make_corpus(Path(tmp))
+            src = corpus.load(cdir)["sources"][0]
+            text = "das Café — naïve"
+            (cdir / src["dir"] / "transcript.json").write_bytes(
+                json.dumps({"segments": [{"start": 0.0, "end": 2.0, "text": text}]}, ensure_ascii=False).encode("cp1252"))
+            keep = corpus.locale.getpreferredencoding
+            corpus.locale.getpreferredencoding = lambda do_setlocale=True: "cp1252"
+            try:
+                self.assertEqual(corpus.segments(cdir, src)[0]["text"], text)
+            finally:
+                corpus.locale.getpreferredencoding = keep
+
+    def test_every_text_file_is_read_and_written_as_utf8(self):
+        # Without an encoding Python uses the system's, which on Windows is an old code page
+        # that fails on most of what YouTube returns.
+        import ast
+        scripts = SKILL / "scripts"
+        for path in [scripts / "yt2agent", *sorted(scripts.rglob("*.py")), *sorted((ROOT / "docs").rglob("*.py"))]:
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                name = getattr(getattr(node, "func", None), "attr", getattr(getattr(node, "func", None), "id", ""))
+                if isinstance(node, ast.Call) and name in ("open", "read_text", "write_text"):
+                    mode = [a.value for a in node.args[1:2] + [k.value for k in node.keywords if k.arg == "mode"]
+                            if isinstance(a, ast.Constant)]
+                    if not any("b" in str(m) for m in mode):
+                        encoding = [k.value.value for k in node.keywords
+                                    if k.arg == "encoding" and isinstance(k.value, ast.Constant)]
+                        self.assertEqual(encoding, ["utf-8"], f"{path.name}:{node.lineno}")
 
     def test_manifests_agree_on_the_version(self):
         from yt2agent_lib import __version__
